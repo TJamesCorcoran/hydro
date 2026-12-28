@@ -248,6 +248,26 @@
       font-size: 12px;
       padding: 6px 0;
     }
+    #progress:not(:empty) {
+      color: #135a52;
+      margin: 6px 0;
+      font-weight: 600;
+    }
+    #options {
+      font-size: 14px;
+      gap: 8px 18px;
+      margin: 6px 0;
+    }
+    #sizes .flex {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+    #sizes b {
+      min-width: 135px;
+    }
+    #advice {
+      color: #80521b;
+    }
     #err {
       background: #ffe6df;
       color: #882b20;
@@ -313,6 +333,19 @@
           </select>
         </div>
       </div>
+      <div class="key" id="options"><b>Model drains</b></div>
+      <details>
+        <summary>Depth and pipe size</summary>
+        <div id="sizes"></div>
+        <p class="muted">
+          Depth is measured to the pipe bottom at the inlet. Tile outlets
+          discharge at their mapped ends. West and tractor pond tile cross
+          independently. NE and NW feed the north ditch when enabled. Without
+          it, a free outfall is assumed. North open includes a straight
+          connector across the seasonal pool. Low spots can retain water.
+        </p>
+      </details>
+      <div id="advice" class="muted"></div>
       <div class="flex" style="margin-top: 10px">
         <b>timeline:</b> <button id="play">▶ Play</button
         ><output id="clock"></output
@@ -325,6 +358,7 @@
           aria-label="Elapsed hours"
         /><span id="weather"></span>
       </div>
+      <div id="progress" role="status"></div>
       <div class="muted" style="text-align: center">
         72-hour window · Rain stops at hour 6 · Select a time on the chart or
         scrub the slider
@@ -398,11 +432,11 @@
             Move across the map to inspect a cell. Drag to pan.
           </div>
           <div class="muted">
-            Gold line · south route &nbsp; / &nbsp; turquoise · tiles &nbsp; /
-            &nbsp; dashed pink · proposals &nbsp; / &nbsp; white dashes · mapped
-            basin. Light gray · driveway. House and barn symbols mark
-            approximate roof outlines. Topo lines every 2 ft, labeled at 10 ft
-            intervals. North up.
+            Gold lines · center trench and enabled drains &nbsp; / &nbsp;
+            turquoise · tiles &nbsp; / &nbsp; dashed pink · proposals &nbsp; /
+            &nbsp; white dashes · mapped basin. Light gray · driveway. House and
+            barn symbols mark approximate roof outlines. Topo lines every 2 ft,
+            labeled at 10 ft intervals. North up.
           </div>
         </div>
         <details class="panel" style="margin-top: 12px">
@@ -532,6 +566,9 @@
       </section>
     </div>
   </main>
+  <script type="text/plain" id="solver">
+    /* WORKER */
+  </script>
   <script>
     const M = null; // MODEL_DATA
     const $ = (id) => document.getElementById(id),
@@ -561,6 +598,159 @@
       im = rc.createImageData(W, H);
     const cases = M.capacity.map((r) => r[0]),
       cache = new Map();
+    const P = M.plans;
+    let choices = [],
+      custom,
+      worker,
+      activeBands,
+      capacity = M.capacity;
+    const menu = (id, values, value, unit) =>
+      '<select id="' +
+      id +
+      '">' +
+      values
+        .map(
+          (v) =>
+            '<option value="' +
+            v +
+            '" ' +
+            (v === value ? "selected" : "") +
+            ">" +
+            v +
+            unit +
+            "</option>",
+        )
+        .join("") +
+      "</select>";
+    P.lines.forEach(({ label, depth }, i) => {
+      $("options").insertAdjacentHTML(
+        "beforeend",
+        '<label><input type="checkbox" id="opt' +
+          i +
+          '"> ' +
+          label +
+          "</label>",
+      );
+      $("sizes").insertAdjacentHTML(
+        "beforeend",
+        '<div class="flex"><b>' +
+          label +
+          "</b><label>Depth " +
+          menu(
+            "burial" + i,
+            i === 4 ? [2, 3, 4] : [1.5, 2, 2.5, 3, 3.5, 4],
+            depth,
+            " ft",
+          ) +
+          "</label><label>" +
+          (i === 4
+            ? "Connector " + menu("size" + i, [8, 10, 12], 10, "″")
+            : "Diameter " + menu("size" + i, [4, 6, 8, 10, 12], 6, "″")) +
+          "</label></div>",
+      );
+    });
+    function configure() {
+      stop();
+      worker?.terminate();
+      worker = null;
+      custom = null;
+      activeBands = null;
+      ++token;
+      $("err").textContent = $("progress").textContent = "";
+      choices = P.lines.map((_, i) =>
+        $("opt" + i).checked
+          ? [+$("burial" + i).value, +$("size" + i).value]
+          : null,
+      );
+      const north = choices[4],
+        notes = [];
+      if (choices[3])
+        notes.push(
+          "NE assumes 0.25% fall and a short extension to the ditch head. Outlet depth " +
+            (choices[3][0] + P.lines[3].extra).toFixed(2) +
+            " ft.",
+        );
+      if (choices[2] || choices[3]) {
+        if (!north)
+          notes.push(
+            "No north ditch selected. Assumes free discharge at the ditch head.",
+          );
+        else if (
+          [2, 3].some(
+            (i) => choices[i] && choices[i][0] + P.lines[i].extra > north[0],
+          )
+        )
+          notes.push(
+            "Outlet below ditch floor. Flow assumes an outlet excavation.",
+          );
+      }
+      if (north)
+        notes.push(
+          "Connector included. Topo lines show terrain before the north cut.",
+        );
+      $("advice").textContent = notes.join(" ");
+      capacity = M.capacity.map((row) =>
+        north
+          ? [
+              row[0],
+              ...P.pools[[row[0], ...north].join("-")].slice(0, 4),
+              ...row.slice(5),
+            ]
+          : row,
+      );
+      showRows();
+      if (!choices.some(Boolean)) return render();
+      dem = null;
+      $("map").removeAttribute("data-frame");
+      $("map").setAttribute("aria-busy", "true");
+      $("loading").hidden = false;
+      $("loading").querySelector("b").textContent = "Starting simulation…";
+      $("progress").textContent = "Computing locally · 0 / 72 hours";
+      const job = (custom = { frames: [], b: [] });
+      const url = URL.createObjectURL(
+        new Blob([$("solver").textContent], { type: "text/javascript" }),
+      );
+      const task = (worker = new Worker(url));
+      URL.revokeObjectURL(url);
+      const fail = (reason) => {
+        if (custom !== job) return;
+        task.terminate();
+        $("progress").textContent =
+          "Simulation stopped. Change settings to retry.";
+        error(reason);
+      };
+      task.onerror = (e) => fail(e.message);
+      task.onmessage = ({ data }) => {
+        if (custom !== job) return;
+        if (data.error) return fail(data.error);
+        if (data.done) {
+          task.terminate();
+          $("progress").textContent = "Simulation complete · 72 hours";
+          return render();
+        }
+        job.frames.push(data.frame);
+        job.b.push(data.row);
+        const hour = data.row[0];
+        $("progress").textContent =
+          "Computing locally · " +
+          hour +
+          " / 72 hours · The timeline expands as results arrive.";
+        render();
+      };
+      task.postMessage({
+        p: P,
+        w: W,
+        h: H,
+        k,
+        s,
+        choices,
+        sill: capacity[cases.indexOf(k)][1],
+      });
+    }
+    $("options").onchange = configure;
+    $("sizes").onchange = (e) => {
+      if ($("opt" + e.target.id.slice(-1)).checked) configure();
+    };
     function finishLoading() {
       $("loading").hidden = true;
       $("map").setAttribute("aria-busy", "false");
@@ -623,7 +813,7 @@
         0.3048 * z(j) + (Math.max(0, soil(j, 1) - 0.85) * 0.4572 * 0.41) / 0.15;
       return [head(i - 2) - head(i + 2), head(i - W * 2) - head(i + W * 2)];
     }
-    function color() {
+    function color(t) {
       const l = $("layer").value,
         dep = $("depth").selectedIndex,
         a = im.data;
@@ -693,7 +883,8 @@
           "12″+ at spill · seasonal and south ponds · before pipe drainage",
       }[l];
     }
-    function draw() {
+    function draw(hour) {
+      const t = typeof hour === "number" ? hour : +$("time").value;
       if (!dem) return;
       const [p, w, h] = setup("map");
       scale = zoom * Math.min(h / extent, w / (extent * 0.79));
@@ -780,6 +971,16 @@
       }
       if ($("lines").checked)
         M.drains.forEach((a, i) => {
+          const selected =
+            choices[P.lines.findIndex((line) => line.index === i)];
+          if (selected) {
+            path(a, "#17363799", 5);
+            path(a, "#ffb627", 2.7);
+            if (i === P.lines[4].index) path(P.connector, "#ffb627", 2.7);
+            if (i === P.lines[3].index)
+              path([a.at(-1), M.drains[P.lines[4].index][0]], "#ffb627", 2.7);
+            return;
+          }
           if (i >= M.installed && !$("planned").checked) return;
           const dash = i >= M.installed ? [6, 5] : i === 0 && !k ? [3, 5] : [];
           path(a, "#17363799", 4, dash);
@@ -865,7 +1066,8 @@
         b = h - 18,
         L = 42,
         R = w - 42,
-        x = (i) => L + (i * (R - L)) / (series[0][0].length - 1);
+        x = (i) =>
+          L + (i * (R - L)) / (id === "profile" ? series[0][0].length - 1 : 72);
       p.font = "11px system-ui";
       p.fillStyle = "#536965";
       p.strokeStyle = "#dee6e1";
@@ -907,10 +1109,10 @@
         p.fillRect(x(mark) - 0.5, a, 1, b - a);
       }
     }
-    function update() {
-      const b = M.cases[k].runs[s].b,
+    function update(t) {
+      const b = custom ? custom.b : M.cases[k].runs[s].b,
         r = b[t],
-        m = M.capacity[cases.indexOf(k)];
+        m = capacity[cases.indexOf(k)];
       $("southVolume").textContent = fmt(r[13]) + " gal";
       $("orchardFlow").textContent = fmt(r[11] + r[12]) + " gal/h";
       $("orchardSources").textContent =
@@ -952,13 +1154,14 @@
       const volumes = M.sensitivity
         .filter(([, width, depth]) => width === 3 && depth === k)
         .map((row) => row[4]);
-      $("alignment").textContent = volumes.length
-        ? "With the route shifted up to 5 ft east or west, modeled storage before overflow ranges from " +
-          fmt(Math.min(...volumes)) +
-          " to " +
-          fmt(Math.max(...volumes)) +
-          " gallons."
-        : "";
+      $("alignment").textContent =
+        volumes.length && !choices[4]
+          ? "With the route shifted up to 5 ft east or west, modeled storage before overflow ranges from " +
+            fmt(Math.min(...volumes)) +
+            " to " +
+            fmt(Math.max(...volumes)) +
+            " gallons."
+          : "";
       plot(
         "graph",
         [
@@ -1028,6 +1231,12 @@
         " gal · trench " +
         fmt(r[7]) +
         " gal";
+      if (custom)
+        P.lines.slice(0, 4).forEach(({ label }, i) => {
+          if (choices[i])
+            $("pipes").textContent +=
+              " · " + label + " " + fmt(r[14 + i]) + " gal";
+        });
       $("depth").hidden = $("layer").value !== "soil";
     }
     let lastBase;
@@ -1059,21 +1268,42 @@
             unpack(c.depth, Uint16Array),
           ]),
         );
-      const [bands, f, base] = await Promise.all([
-        cache.get(k),
-        k ? unpack(run.frames[t]) : baseFrame(s, t),
-        k ? baseFrame(s, t) : null,
-      ]);
+      if (custom && !custom.frames.length) return;
+      const available = custom ? custom.frames.length - 1 : 72;
+      $("time").max = available;
+      const hour = Math.min(t, available);
+      const [bands, f, base] = custom
+        ? [await cache.get(k), custom.frames[hour], null]
+        : await Promise.all([
+            cache.get(k),
+            k ? unpack(run.frames[t]) : baseFrame(s, t),
+            k ? baseFrame(s, t) : null,
+          ]);
       if (base) for (let i = 0; i < f.length; i++) f[i] ^= base[i];
       if (id !== token) return;
-      [dem, staticDepth] = bands;
+      if (choices[4] && !activeBands) {
+        const [ft, inches] = choices[4],
+          ground = bands[0].slice(),
+          depths = new Uint16Array(N);
+        for (const i of P.ditch) ground[i] -= 100 * ft;
+        for (const i of P.link)
+          ground[i] = Math.min(
+            ground[i],
+            Math.round(bands[0][i] - (100 * inches) / 12),
+          );
+        for (const i of P.tiles[2]) depths[i] = bands[1][i];
+        const pool = P.pools[[k, ft, inches].join("-")];
+        pool[4].forEach((i, j) => (depths[i] = pool[5][j]));
+        activeBands = [ground, depths];
+      }
+      [dem, staticDepth] = activeBands || bands;
       frame = f;
       if (frame.length !== N * 1.75) throw Error("Frame size mismatch");
-      update();
-      color();
-      draw();
+      update(hour);
+      color(hour);
+      draw(hour);
       finishLoading();
-      $("map").dataset.frame = [k, s, t].join("-");
+      $("map").dataset.frame = [k, s, hour].join("-");
     }
     function stop() {
       clearInterval(anim);
@@ -1081,14 +1311,17 @@
       $("play").textContent = "▶ Play";
     }
     function seek(n) {
-      t = Math.min(72, Math.max(0, n));
+      t = Math.min(+$("time").max, Math.max(0, n));
       render();
     }
     $("play").onclick = () => {
       if (anim) return stop();
-      if (t === 72) seek(0);
+      if (t >= +$("time").max) seek(0);
       $("play").textContent = "❚❚ Pause";
-      anim = setInterval(() => (t === 72 ? stop() : seek(t + 1)), 240);
+      anim = setInterval(
+        () => (t >= +$("time").max ? stop() : seek(t + 1)),
+        240,
+      );
     };
     $("time").oninput = (e) => {
       stop();
@@ -1108,34 +1341,38 @@
           "</button>",
       )
       .join(" ");
-    $("rows").innerHTML = M.capacity
-      .map(
-        ([v, level, area, d, g]) =>
-          '<tr data-k="' +
-          v +
-          '"><td>' +
-          (v ? v + " ft" : "None") +
-          "</td><td>" +
-          level.toFixed(2) +
-          "</td><td>" +
-          fmt(area) +
-          "</td><td>" +
-          (d * 12).toFixed(1) +
-          "</td><td>" +
-          fmt(g) +
-          "</td></tr>",
-      )
-      .join("");
-    document.querySelectorAll("[data-k]").forEach(
-      (e) =>
-        (e.onclick = () => {
-          k = +e.dataset.k;
-          render();
-        }),
-    );
+    function showRows() {
+      $("rows").innerHTML = capacity
+        .map(
+          ([v, level, area, d, g]) =>
+            '<tr data-k="' +
+            v +
+            '"><td>' +
+            (v ? v + " ft" : "None") +
+            "</td><td>" +
+            level.toFixed(2) +
+            "</td><td>" +
+            fmt(area) +
+            "</td><td>" +
+            (d * 12).toFixed(1) +
+            "</td><td>" +
+            fmt(g) +
+            "</td></tr>",
+        )
+        .join("");
+      document.querySelectorAll("[data-k]").forEach(
+        (e) =>
+          (e.onclick = () => {
+            if (k === +e.dataset.k) return;
+            k = +e.dataset.k;
+            configure();
+          }),
+      );
+    }
+    showRows();
     $("storm").onchange = (e) => {
       s = +e.target.value;
-      render();
+      configure();
     };
     for (const name of ["layer", "depth"]) $(name).onchange = render;
     for (const name of ["lines", "planned", "parcel", "basinOutline", "topo"])
@@ -1193,7 +1430,8 @@
     };
     window.onresize = () => {
       if (dem) {
-        update();
+        if (custom) return render();
+        update(t);
         draw();
       }
     };

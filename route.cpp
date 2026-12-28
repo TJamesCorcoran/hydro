@@ -38,6 +38,17 @@ extern "C" void spill(int h, int w, const double *z, double *filled) {
   }
 }
 
+#ifdef __wasm__
+// Browser worker streams one hour at a time instead of allocating 73 grids.
+extern "C" __attribute__((import_module("env"), import_name("hour")))
+void hour(float *, double *);
+struct Plan {
+  double depth, diameter, slope, outlet, flow;
+};
+static Plan plans[4];
+extern "C" Plan *settings() { return plans; }
+#endif
+
 extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
                    int orchardOut, const double *z, const double *tile,
                    const double *gate, const double *pool, double sill,
@@ -49,11 +60,18 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
   const double storm = .0254 * (1 + weather / 2);
   V water(n), a(n), b(n), c(n), change(n), kx(n), ky(n);
   vector<int> edges, drains, lake, tail, orchard, south;
+#ifdef __wasm__
+  vector<int> lines[4];
+#endif
   double initial = 0, rain = 0, loss = 0, exported = 0, deep = 0,
          snow = thaw ? storm : 0;
   for (int i = 0; i < n; i++) {
     if (i < w || i >= n - w || i % w == 0 || i % w == w - 1)
       edges.push_back(i);
+#ifdef __wasm__
+    if (tile[i] >= 4 && tile[i] < 8)
+      lines[int(tile[i]) - 4].push_back(i);
+#endif
     if (tile[i] == 1)
       drains.push_back(i);
     if (tile[i] == 2)
@@ -185,13 +203,21 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       frames[2 * n + i] = b[i] / capacity[1];
       frames[3 * n + i] = c[i] / capacity[2];
     }
-    frames += 4 * n;
+
     double residual =
         initial + rain - surface - soil - snow * n - loss - exported - deep;
     for (double x :
          {rain, surface, soil - initial + (thaw ? storm * n : 0), loss,
           exported, deep, through, piped, residual, pondFlow, collected})
       *budget++ = x * area;
+#ifdef __wasm__
+    hour(frames, budget - 11);
+    budget -= 11;
+    for (auto &p : plans)
+      p.flow = 0;
+#else
+    frames += 4 * n;
+#endif
     through = piped = pondFlow = collected = 0;
     return isfinite(residual) && abs(residual) < 1e-7 * n;
   };
@@ -284,6 +310,32 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       }
       water[outlet] += total;
       piped += total;
+#ifdef __wasm__
+      // Perforated tiles intercept mobile water above their invert, sharing
+      // one full-flow capacity per line. Depth in feet, diameter in inches.
+      for (int j = 0; j < 4; ++j) {
+        auto &p = plans[j];
+        if (lines[j].empty())
+          continue;
+        const double d = p.diameter * .0254;
+        const double limit = M_PI * d * d / 4 * pow(d / 4, 2. / 3) *
+                             sqrt(p.slope) / nPipe * t / area;
+        const double mid = clamp((p.depth - .5) / 1.5, 0., 1.);
+        const double low = clamp((p.depth - 2.) / 2., 0., 1.);
+        const double rate = (1 - .99 * frozen) * t / 21600;
+        double supply = 0;
+        for (int i : lines[j])
+          supply += mid * max(0., b[i] - .85 * capacity[1]) +
+                    low * max(0., c[i] - .85 * capacity[2]);
+        double fraction = min(rate, limit / max(supply, 1e-15));
+        for (int i : lines[j]) {
+          b[i] -= fraction * mid * max(0., b[i] - .85 * capacity[1]);
+          c[i] -= fraction * low * max(0., c[i] - .85 * capacity[2]);
+        }
+        water[int(p.outlet)] += supply * fraction;
+        p.flow += supply * fraction * area;
+      }
+#endif
       route_orchard(frozen);
       route_pool();
       for (int s = 0; s < 300 / dt; s++) {

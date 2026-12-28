@@ -122,7 +122,10 @@ def isolines(terrain):
 
 
 def publish():
+    from proposals import prepare
+
     data = json.loads((OUT / "paths.json").read_text())
+    data["plans"] = prepare()
     mesh = np.load(OUT / "mesh.npz")
     z = mesh["z"]
     data.update(map_layers(mesh))
@@ -187,6 +190,7 @@ def publish():
     text = (
         Path("viewer.html")
         .read_text()
+        .replace("/* WORKER */", Path("drain_worker.js").read_text())
         .replace(
             "null; // MODEL_DATA",
             json.dumps(data, separators=(",", ":"), allow_nan=False) + ";",
