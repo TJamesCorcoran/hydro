@@ -121,6 +121,18 @@ def isolines(terrain):
     return lines
 
 
+def save_viewer(text):
+    version_file = Path("VERSION")
+    version = int(version_file.read_text()) + 1
+    if text.count("{{VERSION}}") != 1 or version < 1:
+        raise ValueError("Invalid viewer version or missing version placeholder")
+    temp = OUT / "index.html.tmp"
+    temp.write_text(text.replace("{{VERSION}}", str(version)))
+    temp.replace(OUT / "index.html")
+    version_file.write_text(f"{version}\n")
+    print(f"Offline viewer v{version}", (OUT / "index.html").stat().st_size, "bytes")
+
+
 def publish():
     from proposals import prepare
 
@@ -196,8 +208,7 @@ def publish():
             json.dumps(data, separators=(",", ":"), allow_nan=False) + ";",
         )
     )
-    (OUT / "index.html").write_text(text)
-    print("Offline viewer", len(text), "bytes")
+    save_viewer(text)
 
 
 if __name__ == "__main__":

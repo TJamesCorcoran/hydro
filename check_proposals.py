@@ -12,6 +12,8 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(Path("_CODEX/front/index.html").resolve().as_uri())
     page.wait_for_selector('[data-frame="3-0-12"]')
+    assert page.inner_text(".version") == "v" + Path("VERSION").read_text().strip()
+    assert "2019 LiDAR" not in page.inner_text("header")
     baseline = page.inner_text("#volume")
     assert page.locator("#options input:checked").count() == 1
     assert page.is_checked("#opt5")

@@ -37,8 +37,13 @@
       justify-content: space-between;
     }
     h1 {
-      font: normal 30px Georgia;
+      font: normal 36px Georgia;
       margin: 2px 0 3px;
+    }
+    .version {
+      font: 600 14px system-ui;
+      color: #526965;
+      margin-right: 9px;
     }
     h2 {
       font-size: 16px;
@@ -335,7 +340,7 @@
         height: 55vh;
       }
       h1 {
-        font-size: 25px;
+        font-size: 30px;
       }
       .panel {
         padding: 11px;
@@ -345,10 +350,11 @@
   <main>
     <header>
       <div>
-        <div class="tag">
-          Liberty Farm &nbsp; / &nbsp; Weare, NH &nbsp; / &nbsp; 2019 LiDAR
+        <div class="tag">Liberty Farm &nbsp; / &nbsp; Weare, NH</div>
+        <div style="display: flex; align-items: baseline">
+          <span class="version">v{{VERSION}}</span>
+          <h1>Hydrology model</h1>
         </div>
-        <h1>Hydrology model</h1>
         <a
           href="https://github.com/TJamesCorcoran/hydro"
           target="_blank"
