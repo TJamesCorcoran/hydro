@@ -255,8 +255,24 @@
     .controls {
       display: grid;
       grid-template-columns: minmax(385px, 2fr) 3fr;
-      gap: 24px;
+      gap: 14px 24px;
       align-items: center;
+    }
+    .transport {
+      grid-column: 1 / -1;
+    }
+    .transport > .flex {
+      column-gap: 28px;
+    }
+    .timeline {
+      flex: 1 1 490px;
+    }
+    .scenario {
+      margin-left: auto;
+      justify-content: flex-end;
+    }
+    .transport .muted {
+      margin-top: 5px;
     }
     #options {
       display: grid;
@@ -346,23 +362,44 @@
     </header>
     <div id="err" role="alert"></div>
     <div class="panel controls">
+      <div class="transport">
+        <div class="flex">
+          <div class="flex timeline">
+            <b>timeline:</b> <button id="play">▶ Play</button
+            ><output id="clock"></output
+            ><input
+              type="range"
+              id="time"
+              min="0"
+              max="72"
+              value="12"
+              aria-label="Elapsed hours"
+            /><span id="weather"></span>
+          </div>
+          <div class="flex scenario">
+            <label for="storm"><b>scenario:</b></label
+            ><select id="storm" aria-label="Weather">
+              <optgroup label="Rain only">
+                <option value="0">1″ rain</option>
+                <option value="2">2″ rain</option>
+                <option value="4">3″ rain</option>
+              </optgroup>
+              <optgroup label="Rain + snowmelt">
+                <option value="1">1″ rain + 1″ snowmelt</option>
+                <option value="3">2″ rain + 2″ snowmelt</option>
+                <option value="5">3″ rain + 3″ snowmelt</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+        <div id="progress" role="status"></div>
+        <div class="muted" style="text-align: center">
+          72-hour window · Rain stops at hour 6 · Select a time on the chart or
+          scrub the slider
+        </div>
+      </div>
       <div id="options"><b>Model drains</b><b>Depth</b><b>Pipe size</b></div>
       <div>
-        <div class="flex">
-          <label for="storm"><b>scenario:</b></label
-          ><select id="storm" aria-label="Weather">
-            <optgroup label="Rain only">
-              <option value="0">1″ rain</option>
-              <option value="2">2″ rain</option>
-              <option value="4">3″ rain</option>
-            </optgroup>
-            <optgroup label="Rain + snowmelt">
-              <option value="1">1″ rain + 1″ snowmelt</option>
-              <option value="3">2″ rain + 2″ snowmelt</option>
-              <option value="5">3″ rain + 3″ snowmelt</option>
-            </optgroup>
-          </select>
-        </div>
         <p class="muted">
           Tile depth is measured to the pipe bottom at the inlet. West and south
           tile have separate outlets. NW and NE feed the north trench when
@@ -370,23 +407,6 @@
           includes a connector across the seasonal pool.
         </p>
         <div id="advice" class="muted"></div>
-        <div class="flex" style="margin-top: 10px">
-          <b>timeline:</b> <button id="play">▶ Play</button
-          ><output id="clock"></output
-          ><input
-            type="range"
-            id="time"
-            min="0"
-            max="72"
-            value="12"
-            aria-label="Elapsed hours"
-          /><span id="weather"></span>
-        </div>
-        <div id="progress" role="status"></div>
-        <div class="muted" style="text-align: center">
-          72-hour window · Rain stops at hour 6 · Select a time on the chart or
-          scrub the slider
-        </div>
       </div>
     </div>
     <div class="layout">
