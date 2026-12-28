@@ -15,11 +15,11 @@ import experiment as e
 def prepare():
     paths = e.paths
     specs = [
-        ("tractor pond tile", "far south", 3),
+        ("south tile", "far south", 3),
         ("West", "west", 3),
         ("NW", "nw", 2),
         ("NE", "ne -", 2),
-        ("North open", "north segment", 3),
+        ("north trench", "north segment", 3),
     ]
     lines = []
     for label, key, depth in specs:

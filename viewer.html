@@ -77,7 +77,6 @@
     select:hover {
       border-color: #1e7368;
     }
-    button.active,
     #play {
       background: #135a52;
       color: #fff;
@@ -253,17 +252,51 @@
       margin: 6px 0;
       font-weight: 600;
     }
+    .controls {
+      display: grid;
+      grid-template-columns: minmax(385px, 2fr) 3fr;
+      gap: 24px;
+      align-items: center;
+    }
     #options {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      align-items: center;
+      gap: 4px 12px;
       font-size: 14px;
-      gap: 8px 18px;
-      margin: 6px 0;
     }
-    #sizes .flex {
-      margin-top: 6px;
-      font-size: 13px;
+    #options label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
     }
-    #sizes b {
-      min-width: 135px;
+    #options select {
+      padding: 4px 6px;
+      font-size: 14px;
+    }
+    #options .connector {
+      justify-content: space-between;
+      font-size: 12px;
+    }
+    @media (max-width: 900px) {
+      .controls {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+    }
+    @media (max-width: 460px) {
+      #options {
+        gap: 4px;
+        font-size: 13px;
+      }
+      #options select {
+        padding: 4px 2px;
+        font-size: 13px;
+      }
+      #options .connector {
+        flex-direction: column;
+        gap: 0;
+      }
     }
     #advice {
       color: #80521b;
@@ -312,11 +345,9 @@
       </div>
     </header>
     <div id="err" role="alert"></div>
-    <div class="panel">
-      <div class="row">
-        <div class="flex">
-          <b>central forest trench depth</b><span id="limits"></span>
-        </div>
+    <div class="panel controls">
+      <div id="options"><b>Model drains</b><b>Depth</b><b>Pipe size</b></div>
+      <div>
         <div class="flex">
           <label for="storm"><b>scenario:</b></label
           ><select id="storm" aria-label="Weather">
@@ -332,36 +363,30 @@
             </optgroup>
           </select>
         </div>
-      </div>
-      <div class="key" id="options"><b>Model drains</b></div>
-      <details>
-        <summary>Depth and pipe size</summary>
-        <div id="sizes"></div>
         <p class="muted">
-          Depth is measured to the pipe bottom at the inlet. Tile outlets
-          discharge at their mapped ends. West and tractor pond tile cross
-          independently. NE and NW feed the north ditch when enabled. Without
-          it, a free outfall is assumed. North open includes a straight
-          connector across the seasonal pool. Low spots can retain water.
+          Tile depth is measured to the pipe bottom at the inlet. West and south
+          tile have separate outlets. NW and NE feed the north trench when
+          enabled. Otherwise the model assumes free discharge. The north trench
+          includes a connector across the seasonal pool.
         </p>
-      </details>
-      <div id="advice" class="muted"></div>
-      <div class="flex" style="margin-top: 10px">
-        <b>timeline:</b> <button id="play">▶ Play</button
-        ><output id="clock"></output
-        ><input
-          type="range"
-          id="time"
-          min="0"
-          max="72"
-          value="12"
-          aria-label="Elapsed hours"
-        /><span id="weather"></span>
-      </div>
-      <div id="progress" role="status"></div>
-      <div class="muted" style="text-align: center">
-        72-hour window · Rain stops at hour 6 · Select a time on the chart or
-        scrub the slider
+        <div id="advice" class="muted"></div>
+        <div class="flex" style="margin-top: 10px">
+          <b>timeline:</b> <button id="play">▶ Play</button
+          ><output id="clock"></output
+          ><input
+            type="range"
+            id="time"
+            min="0"
+            max="72"
+            value="12"
+            aria-label="Elapsed hours"
+          /><span id="weather"></span>
+        </div>
+        <div id="progress" role="status"></div>
+        <div class="muted" style="text-align: center">
+          72-hour window · Rain stops at hour 6 · Select a time on the chart or
+          scrub the slider
+        </div>
       </div>
     </div>
     <div class="layout">
@@ -388,11 +413,11 @@
               </div>
               <div class="key">
                 <label
-                  ><input type="checkbox" checked id="lines" /> Drains</label
+                  ><input type="checkbox" checked id="lines" /> existing</label
                 >
                 <label
                   ><input type="checkbox" checked id="planned" />
-                  Proposals</label
+                  proposed</label
                 >
                 <label
                   ><input type="checkbox" checked id="parcel" /> Parcel</label
@@ -604,52 +629,50 @@
       worker,
       activeBands,
       capacity = M.capacity;
-    const menu = (id, values, value, unit) =>
-      '<select id="' +
-      id +
-      '">' +
-      values
-        .map(
-          (v) =>
-            '<option value="' +
-            v +
-            '" ' +
-            (v === value ? "selected" : "") +
-            ">" +
-            v +
-            unit +
-            "</option>",
-        )
-        .join("") +
-      "</select>";
-    P.lines.forEach(({ label, depth }, i) => {
-      $("options").insertAdjacentHTML(
-        "beforeend",
-        '<label><input type="checkbox" id="opt' +
-          i +
-          '"> ' +
-          label +
-          "</label>",
-      );
-      $("sizes").insertAdjacentHTML(
-        "beforeend",
-        '<div class="flex"><b>' +
-          label +
-          "</b><label>Depth " +
-          menu(
-            "burial" + i,
-            i === 4 ? [2, 3, 4] : [1.5, 2, 2.5, 3, 3.5, 4],
-            depth,
-            " ft",
-          ) +
-          "</label><label>" +
-          (i === 4
-            ? "Connector " + menu("size" + i, [8, 10, 12], 10, "″")
-            : "Diameter " + menu("size" + i, [4, 6, 8, 10, 12], 6, "″")) +
-          "</label></div>",
-      );
-    });
+    // Keep hydraulic line indices stable while ordering controls from north to south.
+    for (const i of [2, 3, 4, 5, 1, 0]) {
+      const center = i === 5,
+        north = i === 4;
+      const { label, depth } = center
+        ? { label: "Center forest trench", depth: k }
+        : P.lines[i];
+      function menu(id, what, values, value, unit) {
+        const select = document.createElement("select");
+        select.id = id + i;
+        select.setAttribute("aria-label", label + " " + what);
+        for (const v of values)
+          select.add(new Option(v + unit, v, v === value, v === value));
+        return select;
+      }
+      const name = document.createElement("label"),
+        check = document.createElement("input");
+      check.type = "checkbox";
+      check.id = "opt" + i;
+      check.checked = center;
+      name.append(check, label);
+      const depths = center
+        ? cases.filter(Boolean)
+        : north
+          ? [2, 3, 4]
+          : [1.5, 2, 2.5, 3, 3.5, 4];
+      $("options").append(name, menu("burial", "depth", depths, depth, " ft"));
+      if (north) {
+        const link = document.createElement("label");
+        link.className = "connector";
+        link.append(
+          "Connector",
+          menu("size", "connector depth", [8, 10, 12], 10, "″"),
+        );
+        $("options").append(link);
+      } else
+        $("options").append(
+          center
+            ? document.createElement("span")
+            : menu("size", "diameter", [4, 6, 8, 10, 12], 6, "″"),
+        );
+    }
     function configure() {
+      k = $("opt5").checked ? +$("burial5").value : 0;
       stop();
       worker?.terminate();
       worker = null;
@@ -673,7 +696,7 @@
       if (choices[2] || choices[3]) {
         if (!north)
           notes.push(
-            "No north ditch selected. Assumes free discharge at the ditch head.",
+            "No north trench selected. Assumes free discharge at the ditch head.",
           );
         else if (
           [2, 3].some(
@@ -747,9 +770,12 @@
         sill: capacity[cases.indexOf(k)][1],
       });
     }
-    $("options").onchange = configure;
-    $("sizes").onchange = (e) => {
-      if ($("opt" + e.target.id.slice(-1)).checked) configure();
+    $("options").onchange = (e) => {
+      if (
+        e.target.type === "checkbox" ||
+        $("opt" + e.target.id.slice(-1)).checked
+      )
+        configure();
     };
     function finishLoading() {
       $("loading").hidden = true;
@@ -969,28 +995,27 @@
             p.restore();
           }
       }
-      if ($("lines").checked)
-        M.drains.forEach((a, i) => {
-          const selected =
-            choices[P.lines.findIndex((line) => line.index === i)];
-          if (selected) {
-            path(a, "#17363799", 5);
-            path(a, "#ffb627", 2.7);
-            if (i === P.lines[4].index) path(P.connector, "#ffb627", 2.7);
-            if (i === P.lines[3].index)
-              path([a.at(-1), M.drains[P.lines[4].index][0]], "#ffb627", 2.7);
-            return;
-          }
-          if (i >= M.installed && !$("planned").checked) return;
-          const dash = i >= M.installed ? [6, 5] : i === 0 && !k ? [3, 5] : [];
-          path(a, "#17363799", 4, dash);
-          path(
-            a,
-            i === 0 ? "#ffcd50" : i < M.installed ? "#65f5ef" : "#ffbfdc",
-            1.9,
-            dash,
-          );
-        });
+      M.drains.forEach((a, i) => {
+        if (!$(i < M.installed ? "lines" : "planned").checked) return;
+        const selected = choices[P.lines.findIndex((line) => line.index === i)];
+        if (selected) {
+          path(a, "#17363799", 5);
+          path(a, "#ffb627", 2.7);
+          if (i === P.lines[4].index) path(P.connector, "#ffb627", 2.7);
+          if (i === P.lines[3].index)
+            path([a.at(-1), M.drains[P.lines[4].index][0]], "#ffb627", 2.7);
+          return;
+        }
+
+        const dash = i >= M.installed ? [6, 5] : i === 0 && !k ? [3, 5] : [];
+        path(a, "#17363799", 4, dash);
+        path(
+          a,
+          i === 0 ? "#ffcd50" : i < M.installed ? "#65f5ef" : "#ffbfdc",
+          1.9,
+          dash,
+        );
+      });
       function label(x, y, text, off = 8) {
         p.font = "600 12px system-ui";
         let tw = p.measureText(text).width + 14,
@@ -1037,7 +1062,7 @@
         p.restore();
       }
       label(206, 404, "Seasonal pool", -1);
-      label(264, 515, "Outlet");
+      if ($("lines").checked) label(264, 515, "Outlet");
       label(342, 268, "North pond");
       label(
         ...M.south.reduce((a, b) => (a[0] < b[0] ? a : b)),
@@ -1140,12 +1165,7 @@
         (M.weather[s].snow && t < 24 ? " + melt" : "");
       document
         .querySelectorAll("[data-k]")
-        .forEach((e) =>
-          e.classList.toggle(
-            e.tagName === "TR" ? "chosen" : "active",
-            +e.dataset.k === k,
-          ),
-        );
+        .forEach((e) => e.classList.toggle("chosen", +e.dataset.k === k));
       $("hint").textContent = k
         ? "Deepest modeled cut " +
           m[6].toFixed(2) +
@@ -1331,16 +1351,6 @@
       stop();
       seek(Math.round((72 * (e.offsetX - 42)) / ($("graph").clientWidth - 84)));
     };
-    $("limits").innerHTML = cases
-      .map(
-        (v) =>
-          '<button data-k="' +
-          v +
-          '">' +
-          (v ? v + " ft" : "None") +
-          "</button>",
-      )
-      .join(" ");
     function showRows() {
       $("rows").innerHTML = capacity
         .map(
@@ -1364,7 +1374,8 @@
         (e) =>
           (e.onclick = () => {
             if (k === +e.dataset.k) return;
-            k = +e.dataset.k;
+            $("opt5").checked = +e.dataset.k !== 0;
+            if ($("opt5").checked) $("burial5").value = e.dataset.k;
             configure();
           }),
       );

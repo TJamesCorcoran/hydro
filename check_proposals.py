@@ -13,7 +13,31 @@ with sync_playwright() as pw:
     page.goto(Path("_CODEX/front/index.html").resolve().as_uri())
     page.wait_for_selector('[data-frame="3-0-12"]')
     baseline = page.inner_text("#volume")
-    assert page.locator("#options input:checked").count() == 0
+    assert page.locator("#options input:checked").count() == 1
+    assert page.is_checked("#opt5")
+    assert page.locator("#options input").evaluate_all(
+        "els=>els.map(e=>e.parentElement.textContent.trim())"
+    ) == ["NW", "NE", "north trench", "Center forest trench", "West", "south tile"]
+    assert page.locator("#options select:visible").count() == 11
+    layers = set()
+    for existing in (True, False):
+        for proposed in (True, False):
+            page.set_checked("#lines", existing)
+            page.set_checked("#planned", proposed)
+            layers.add(page.locator("#map").screenshot())
+    assert len(layers) == 4
+    assert page.inner_text("#volume") == baseline
+    page.check("#lines")
+    page.check("#planned")
+    page.select_option("#burial5", "4")
+    page.wait_for_selector('[data-frame="4-0-12"]')
+    page.uncheck("#opt5")
+    page.wait_for_selector('[data-frame="0-0-12"]')
+    page.check("#opt5")
+    page.wait_for_selector('[data-frame="4-0-12"]')
+    page.click('#rows [data-k="3"]')
+    assert page.input_value("#burial5") == "3"
+    page.wait_for_selector('[data-frame="3-0-12"]')
     assert [page.input_value(f"#burial{i}") for i in range(5)] == [
         "3",
         "3",
@@ -25,12 +49,11 @@ with sync_playwright() as pw:
     page.check("#opt4")
     page.wait_for_selector('[data-frame="3-0-0"]')
     assert "Connector included" in page.inner_text("#advice")
-    page.click('#limits [data-k="0"]')
+    page.click('#rows [data-k="0"]')
     page.wait_for_selector('[data-frame="0-0-0"]')
     assert "29,933" in page.inner_text("#rows")
     page.select_option("#storm", "5")
     page.wait_for_selector('[data-frame="0-5-0"]')
-    page.locator("summary").first.click()
     page.select_option("#size4", "8")
     page.select_option("#burial4", "2")
     page.check("#opt3")
@@ -38,7 +61,7 @@ with sync_playwright() as pw:
     page.select_option("#size4", "10")
     page.select_option("#burial4", "3")
     page.select_option("#storm", "0")
-    page.click('#limits [data-k="3"]')
+    page.check("#opt5")
     for i in range(3):
         page.check(f"#opt{i}")
     page.wait_for_function(
