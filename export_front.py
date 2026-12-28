@@ -2,13 +2,16 @@
 
 import base64
 import json
+import xml.etree.ElementTree as ET
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import contourpy
 import numpy as np
+import shapely as sh
 
-from front import OUT, STEP
+from front import OUT, STEP, TR
 
 # Alternate rain-only and matched melt to preserve the original 0/1 IDs.
 WEATHER = [
@@ -61,10 +64,68 @@ def frames(key, reference):
     return result
 
 
+def map_layers(mesh):
+    marks = {
+        p.findtext("{*}name"): p
+        for p in ET.parse("_CODEX/current.kml").findall(".//{*}Placemark")
+    }
+
+    def pixels(name):
+        coords = marks[name].findtext(".//{*}coordinates")
+        xy = np.array(
+            [TR.transform(*map(float, p.split(",")[:2])) for p in coords.split()]
+        )
+        return np.round((xy - [mesh["x"][0], mesh["y"][0]]) / [STEP, -STEP], 2).tolist()
+
+    # Approximate roof outlines traced on the 2019 above-ground return raster.
+    # These are display features only, separate from future construction.
+    roofs = {
+        "House": [
+            [156, 200],
+            [179, 197],
+            [207, 197],
+            [209, 215],
+            [195, 216],
+            [194, 211],
+            [181, 212],
+            [181, 217],
+            [174, 217],
+            [174, 214],
+            [168, 215],
+            [168, 222],
+            [159, 223],
+            [156, 200],
+        ],
+        "Barn": [[240, 174], [262, 172], [264, 190], [242, 193], [240, 174]],
+    }
+    buildings = []
+    for name, ring in roofs.items():
+        polygon = sh.Polygon(ring)
+        if not polygon.is_valid:
+            raise ValueError("Invalid building outline " + name)
+        buildings.append([name, ring, list(polygon.centroid.coords[0])])
+    return {
+        "driveway": [pixels("driveway"), pixels("driveway 2")],
+        "buildings": buildings,
+    }
+
+
+def isolines(terrain):
+    generator = contourpy.contour_generator(z=terrain)
+    lines = []
+    for level in range(int(np.ceil(terrain.min() / 2)) * 2, int(terrain.max()) + 1, 2):
+        for pts in generator.lines(level):
+            line = sh.simplify(sh.LineString(pts), 0.25)
+            if line.length > 1:
+                lines.append([level, np.round(np.asarray(line.coords), 2).tolist()])
+    return lines
+
+
 def publish():
     data = json.loads((OUT / "paths.json").read_text())
     mesh = np.load(OUT / "mesh.npz")
     z = mesh["z"]
+    data.update(map_layers(mesh))
     data.update(
         h=len(z),
         w=z.shape[1],
@@ -85,7 +146,12 @@ def publish():
         dem = np.load(OUT / f"cut{k}.npz")
         terrain = np.rint((dem["terrain"] - 700) * 100).astype("<u2")
         depth = np.rint(dem["depth"] * 120).astype("<u2")
-        data["cases"][k] = {"dem": pack(terrain), "depth": pack(depth), "runs": []}
+        data["cases"][k] = {
+            "dem": pack(terrain),
+            "depth": pack(depth),
+            "contours": isolines(dem["terrain"]),
+            "runs": [],
+        }
 
     def add(pair):
         k, t = pair

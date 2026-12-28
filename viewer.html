@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   />
-  <title>Liberty Farm · Water & terrain</title>
+  <title>Liberty Farm · Hydrology model</title>
   <style>
     * {
       box-sizing: border-box;
@@ -38,11 +38,19 @@
     }
     h1 {
       font: normal 30px Georgia;
-      margin: 2px 0 12px;
+      margin: 2px 0 3px;
     }
     h2 {
       font-size: 16px;
       margin: 0 0 6px;
+    }
+    header a {
+      color: #13675b;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    header {
+      margin-bottom: 12px;
     }
     small,
     .muted {
@@ -200,6 +208,10 @@
       gap: 3px;
       white-space: nowrap;
     }
+    .display-group {
+      flex: 1;
+      min-width: min(100%, 300px);
+    }
     .key {
       display: flex;
       flex-wrap: wrap;
@@ -238,7 +250,13 @@
         <div class="tag">
           Liberty Farm &nbsp; / &nbsp; Weare, NH &nbsp; / &nbsp; 2019 LiDAR
         </div>
-        <h1>Water across the front parcels</h1>
+        <h1>Hydrology model</h1>
+        <a
+          href="https://github.com/TJamesCorcoran/hydro"
+          target="_blank"
+          rel="noopener"
+          >https://github.com/TJamesCorcoran/hydro</a
+        >
       </div>
       <div class="muted">
         17.24 acres · 2 ft grid · Screening model<br />Open south trench / Drain
@@ -266,7 +284,8 @@
         </div>
       </div>
       <div class="flex" style="margin-top: 10px">
-        <button id="play">▶ Play</button><output id="clock"></output
+        <b>timeline:</b> <button id="play">▶ Play</button
+        ><output id="clock"></output
         ><input
           type="range"
           id="time"
@@ -312,19 +331,20 @@
                   Proposals</label
                 >
                 <label
-                  ><input type="checkbox" checked id="bounds" /> Parcel &amp;
-                  basin outlines</label
+                  ><input type="checkbox" checked id="parcel" /> Parcel</label
                 >
+                <label
+                  ><input type="checkbox" checked id="basinOutline" /> Drainage
+                  basin</label
+                >
+                <label><input type="checkbox" id="topo" /> Topo lines</label>
               </div>
             </div>
             <div class="flex">
               <label for="view"><b>zoom:</b></label
               ><select id="view" aria-label="Extent">
-                <option value="inlet">Drain 2</option>
-                <option value="basin">Basin</option>
+                <option value="basin" selected>Center forest</option>
                 <option value="farm">Front parcels</option>
-                <option value="pond">North pond</option>
-                <option value="orchard">South pond &amp; orchard</option>
               </select>
               <div>
                 <button id="minus" aria-label="Zoom out">−</button>
@@ -343,7 +363,9 @@
           <div class="muted">
             Gold line · south route &nbsp; / &nbsp; turquoise · tiles &nbsp; /
             &nbsp; dashed pink · proposals &nbsp; / &nbsp; white dashes · mapped
-            basin. North up. Context extends beyond the parcels.
+            basin. Light gray · driveway. House and barn symbols mark
+            approximate roof outlines. Topo lines every 2 ft, labeled at 10 ft
+            intervals. North up.
           </div>
         </div>
         <details class="panel" style="margin-top: 12px">
@@ -461,7 +483,10 @@
             ><span>0–72 hours</span>
           </div>
           <div id="orchardSources" class="muted"></div>
-          <p class="muted">Estimated pipe limit ≈ 4,200 gal/h. Flat peaks reflect the assumed grade and pipe roughness. No field flow measurements yet.</p>
+          <p class="muted">
+            Estimated pipe limit ≈ 4,200 gal/h. Flat peaks reflect the assumed
+            grade and pipe roughness. No field flow measurements yet.
+          </p>
         </div>
         <div class="panel">
           <h2>Water balance · full grid</h2>
@@ -530,11 +555,9 @@
     }
     function setView() {
       [cx, cy, extent] = {
-        inlet: [227, 441, 230],
         farm: [W / 2, H / 2, 745],
-        pond: [303, 202, 245],
-        orchard: [465, 654, 170],
-        basin: [218, 417, 420],
+
+        basin: [240, 390, 480],
       }[$("view").value];
       zoom = 1;
     }
@@ -595,15 +618,6 @@
           r = r * (1 - q) + q * (l === "snow" ? 230 : 124);
           g = g * (1 - q) + 210 * q;
           b = b * (1 - q) + 245 * q;
-        } else if (
-          l === "terrain" &&
-          i > W &&
-          (Math.floor(e / 2) !== Math.floor(z(i - W) / 2) ||
-            Math.floor(e / 2) !== Math.floor(z(i - 1) / 2))
-        ) {
-          r *= 0.78;
-          g *= 0.78;
-          b *= 0.78;
         }
         a[4 * i] = r;
         a[4 * i + 1] = g;
@@ -618,10 +632,7 @@
         b +
         ')"></i>';
       $("legend").innerHTML = {
-        terrain:
-          "≤783" +
-          bar("#5c7a61", "#e3d4aa") +
-          "≥817 ft NAVD88 · 2 ft contour shading",
+        terrain: "≤783" + bar("#5c7a61", "#e3d4aa") + "≥817 ft NAVD88",
         soil:
           "78%" +
           bar("#e4bb75", "#18759e") +
@@ -660,12 +671,45 @@
         p.stroke();
         p.setLineDash([]);
       }
-      if ($("bounds").checked) {
-        M.front.forEach((a) => path(a, "#19352e", 2));
-        path(M.basin, "#fff", 1.7, [6, 4]);
-        path(M.pond, "#124772", 2);
-        path(M.south, "#124772", 2);
+      if ($("topo").checked) {
+        const used = [];
+        for (const [level, line] of M.cases[k].contours) {
+          const major = level % 10 === 0;
+          path(line, major ? "#433319ad" : "#47391765", major ? 1.35 : 0.75);
+          if (!major || line.length < 16) continue;
+          for (let j = 6; j < line.length - 4; j += 16) {
+            const x = X(line[j][0]),
+              y = Y(line[j][1]);
+            if (
+              x < 24 ||
+              x > w - 24 ||
+              y < 15 ||
+              y > h - 40 ||
+              used.some(
+                ([a, b]) => Math.abs(x - a) < 175 && Math.abs(y - b) < 106,
+              )
+            )
+              continue;
+            used.push([x, y]);
+            p.font = "bold 11px system-ui";
+            p.fillStyle = "#fdf9e6db";
+            p.fillRect(x - 14, y - 8, 28, 15);
+            p.fillStyle = "#413621";
+            p.fillText(level + "′", x - 11, y + 4);
+          }
+        }
       }
+      if ($("parcel").checked) M.front.forEach((a) => path(a, "#19352e", 2));
+      if ($("basinOutline").checked) path(M.basin, "#fff", 1.7, [6, 4]);
+      path(M.pond, "#124772", 2);
+      path(M.south, "#124772", 2);
+      const lane = Math.max(3, scale * 5);
+      p.save();
+      p.lineJoin = "round";
+      p.lineCap = "round";
+      for (const route of M.driveway) path(route, "#56595094", lane + 2);
+      for (const route of M.driveway) path(route, "#dedede", lane);
+      p.restore();
       if ($("layer").value === "flow") {
         const hop = Math.max(4, Math.round(25 / scale));
         for (let y = 2; y < H - 2; y += hop)
@@ -722,12 +766,41 @@
         p.arc(px, py, 3, 0, 7);
         p.fill();
       }
+      for (const [name, outline, center] of M.buildings) {
+        const barn = name === "Barn";
+        path(outline, "#fff", 2);
+        p.fillStyle = barn ? "#974b37" : "#364e61";
+        p.fill();
+        p.strokeStyle = "#20312e";
+        p.lineWidth = 1;
+        p.stroke();
+        const x = X(center[0]),
+          y = Y(center[1]);
+        p.save();
+        p.translate(x, y);
+        p.scale(0.85, 0.85);
+        p.fillStyle = "white";
+        p.strokeStyle = "white";
+        p.lineWidth = 1.8;
+        const roof = new Path2D(
+          barn
+            ? "M-9 0 L-6 -6 L0 -9 L6 -6 L9 0 L9 7 L-9 7 Z"
+            : "M-10 0 L0 -9 L10 0 L7 0 L7 8 L-7 8 L-7 0 Z",
+        );
+        p.fill(roof);
+        p.fillStyle = barn ? "#974b37" : "#364e61";
+        if (barn) {
+          p.fillRect(-5, -2, 10, 10);
+          p.stroke(new Path2D("M-4 -1 L4 7 M4 -1 L-4 7"));
+        } else p.fillRect(-2, 1, 4, 8);
+        p.restore();
+      }
       label(206, 404, "Seasonal pool", -1);
       label(245, 475, "Check 160–170 ft");
       label(264, 515, "Outlet");
       label(342, 268, "North pond");
       label(457, 600, "South pond", -1);
-      if ($("lines").checked && $("view").value === "orchard") {
+      if ($("lines").checked && $("view").value === "farm" && scale > 1.3) {
         label(481, 658, "Cider orchard · 4″", -1);
         label(440, 714, "Pipe outlet");
       }
@@ -1018,7 +1091,8 @@
       render();
     };
     for (const name of ["layer", "depth"]) $(name).onchange = render;
-    for (const name of ["lines", "planned", "bounds"]) $(name).onchange = draw;
+    for (const name of ["lines", "planned", "parcel", "basinOutline", "topo"])
+      $(name).onchange = draw;
     $("orchardGraph").style.cursor = "pointer";
     $("orchardGraph").onclick = (e) => {
       stop();
@@ -1029,8 +1103,6 @@
       );
     };
     $("view").onchange = () => {
-      $("orchardGraph").parentElement.style.order =
-        $("view").value === "orchard" ? -1 : 0;
       setView();
       draw();
     };
