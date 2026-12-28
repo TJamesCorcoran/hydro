@@ -240,8 +240,16 @@
       <div class="row">
         <div class="flex"><b>Cut limit</b><span id="limits"></span></div>
         <select id="storm" aria-label="Weather">
-          <option value="0">Wet ground · 1″ rain</option>
-          <option value="1">Spring thaw · 1″ rain + 1″ snow water</option>
+          <optgroup label="Rain only">
+            <option value="0">1″ rain</option>
+            <option value="2">2″ rain</option>
+            <option value="4">3″ rain</option>
+          </optgroup>
+          <optgroup label="Rain + snowmelt">
+            <option value="1">1″ rain + 1″ snowmelt</option>
+            <option value="3">2″ rain + 2″ snowmelt</option>
+            <option value="5">3″ rain + 3″ snowmelt</option>
+          </optgroup>
         </select>
       </div>
       <div class="flex" style="margin-top: 10px">
@@ -318,10 +326,12 @@
         <details class="panel" style="margin-top: 12px">
           <summary>Model assumptions and limitations</summary>
           <p>
-            One inch of rain in six hours. The spring case adds a uniform inch
-            of snow water melted over 24 hours and a prescribed 36-hour thaw.
-            Freeze and snow are inputs, not measured conditions. Time zero
-            starts with wet soil and no standing water.
+            Rain falls evenly over six hours. Mixed cases add an equal depth of
+            water from melting snow over the first 24 hours, starting with the
+            rain. The 3″ + 3″ case delivers 6″ of water in total. Soil thaw
+            takes 36 hours in the mixed cases. Freeze and snow are inputs, not
+            measured conditions. Time zero starts with wet soil and no standing
+            water.
           </p>
           <p>
             This field model uses three soil reservoirs, lateral flow above
@@ -476,7 +486,7 @@
       zoom = 1;
     }
     function water(i) {
-      return (frame[i] / 32) ** 2;
+      return (frame[i] / M.depthScale) ** 2;
     }
     function soil(i, l) {
       return (
@@ -501,8 +511,8 @@
       const l = $("layer").value,
         dep = $("depth").selectedIndex,
         a = im.data;
-      const snow = s * Math.max(0, 1 - t / 24),
-        ice = s * Math.max(0, 1 - t / 36);
+      const snow = M.weather[s].snow * Math.max(0, 1 - t / 24),
+        ice = Number(M.weather[s].snow > 0) * Math.max(0, 1 - t / 36);
       for (let i = 0; i < N; i++) {
         let e = z(i),
           u = clamp((e - 783) / 34),
@@ -528,7 +538,7 @@
           g = 187 - q * 70 + v * 0.6;
           b = 117 + q * 41 + v * 0.6;
         } else if (l === "snow" || l === "ice") {
-          const q = l === "snow" ? snow : ice;
+          const q = l === "snow" ? snow / 3 : ice;
           r = r * (1 - q) + q * (l === "snow" ? 230 : 124);
           g = g * (1 - q) + 210 * q;
           b = b * (1 - q) + 245 * q;
@@ -609,7 +619,12 @@
             const i = y * W + x,
               [a, b] = gradient(i),
               mag = Math.hypot(a, b);
-            if (mag < 0.001 || soil(i, 1) <= 0.85 || (s && t === 0)) continue;
+            if (
+              mag < 0.001 ||
+              soil(i, 1) <= 0.85 ||
+              (M.weather[s].snow && t === 0)
+            )
+              continue;
             p.save();
             p.translate(X(x), Y(y));
             p.rotate(Math.atan2(b, a));
@@ -727,7 +742,8 @@
       $("clock").textContent = "Hr " + t;
       $("time").value = t;
       $("weather").textContent =
-        (t < 6 ? "Rain" : "Rain ended") + (s && t < 24 ? " + melt" : "");
+        (t < 6 ? "Rain" : "Rain ended") +
+        (M.weather[s].snow && t < 24 ? " + melt" : "");
       $("case").textContent = k ? k + " ft cap" : "No cut";
       document
         .querySelectorAll("[data-k]")
@@ -779,7 +795,14 @@
         811,
       );
       const melt =
-        s * W * H * 4 * 0.3048 ** 2 * 0.0254 * 264.172052 * Math.min(1, t / 24);
+        M.weather[s].snow *
+        W *
+        H *
+        4 *
+        0.3048 ** 2 *
+        0.0254 *
+        264.172052 *
+        Math.min(1, t / 24);
       $("budget").innerHTML = [
         "Rain",
         "Snowmelt",
@@ -809,6 +832,23 @@
         " gal";
       $("depth").hidden = $("layer").value !== "soil";
     }
+    let lastBase;
+    async function baseFrame(scenario, hour) {
+      const key = hour - (hour % M.stride);
+      const frames = M.cases[0].runs[scenario].frames;
+      const prev = lastBase;
+      const resume =
+        prev && prev.s === scenario && prev.t >= key && prev.t <= hour;
+      const start = resume ? prev.t + 1 : key;
+      const pieces = await Promise.all(
+        frames.slice(start, hour + 1).map((f) => unpack(f)),
+      );
+      const result = resume ? prev.frame.slice() : pieces.shift();
+      for (const delta of pieces)
+        for (let i = 0; i < result.length; i++) result[i] += delta[i];
+      lastBase = { s: scenario, t: hour, frame: result };
+      return result;
+    }
     async function render() {
       let id = ++token;
       const c = M.cases[k],
@@ -823,8 +863,8 @@
         );
       const [bands, f, base] = await Promise.all([
         cache.get(k),
-        unpack(run.frames[t]),
-        k ? unpack(M.cases[0].runs[s].frames[t]) : null,
+        k ? unpack(run.frames[t]) : baseFrame(s, t),
+        k ? baseFrame(s, t) : null,
       ]);
       if (base) for (let i = 0; i < f.length; i++) f[i] ^= base[i];
       if (id !== token) return;

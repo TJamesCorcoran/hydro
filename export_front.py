@@ -10,9 +10,16 @@ import numpy as np
 
 from front import OUT, STEP
 
+# Alternate rain-only and matched melt to preserve the original 0/1 IDs.
+WEATHER = [
+    {"rain": n, "snow": n if thaw else 0} for n in (1, 2, 3) for thaw in (False, True)
+]
+STRIDE = 8
+DEPTH_SCALE = 24
 
-def pack(a):
-    return base64.b64encode(zlib.compress(a.tobytes(), 2)).decode()
+
+def pack(a, level=2):
+    return base64.b64encode(zlib.compress(a.tobytes(), level)).decode()
 
 
 def numbers(name):
@@ -31,7 +38,7 @@ def frames(key, reference):
     def encode(frame):
         # Depth in hundredths of a square-root inch would overrun a byte.
         surface, *soil = frame
-        depth = np.rint(32 * np.sqrt(surface / 0.0254))
+        depth = np.rint(DEPTH_SCALE * np.sqrt(surface / 0.0254))
         if depth.max() > 255:
             raise ValueError("Depth exceeds display range")
         depth[surface < 0.0254 * 0.025] = 0
@@ -41,11 +48,16 @@ def frames(key, reference):
             blocks.append(np.rint(b * 100).astype("u1").ravel())
         return np.concatenate(blocks)
 
+    previous = None
     for i, frame in enumerate(data):
         coded = encode(frame)
         if key != reference:
             coded ^= encode(ref[i])
-        result.append(pack(coded))
+            result.append(pack(coded))
+        else:
+            # Periodic full maps bound seek cost. Other frames use byte deltas.
+            result.append(pack(coded if i % STRIDE == 0 else coded - previous, 5))
+            previous = coded
     return result
 
 
@@ -63,6 +75,9 @@ def publish():
         x0=float(mesh["x"][0]),
         y0=float(mesh["y"][0]),
         sensitivity=numbers("sensitivity"),
+        weather=WEATHER,
+        stride=STRIDE,
+        depthScale=DEPTH_SCALE,
         cases={},
     )
     for row in data["capacity"]:
@@ -78,12 +93,25 @@ def publish():
         budget = numbers(key)
         if len(budget) != 73 or max(abs(r[9]) for r in budget) > 0.1:
             raise ValueError("Invalid budget " + key)
+        gallons = z.size * (STEP * 0.3048) ** 2 * 0.0254 * 264.172052
+        for hour, row in enumerate(budget):
+            expected = WEATHER[t]["rain"] * gallons * min(1, hour / 6)
+            melt = WEATHER[t]["snow"] * gallons * min(1, hour / 24)
+            if (
+                row[0] != hour
+                or abs(row[1] - expected) > 0.1
+                or abs(row[1] + melt - sum(row[2:7])) > 0.1
+            ):
+                raise ValueError(
+                    f"Weather or liquid budget mismatch in {key}, hour {hour}"
+                )
         data["cases"][k]["runs"].append(
             {"b": budget, "frames": frames(key, f"run-0-{t}-60")}
         )
 
     with ThreadPoolExecutor(4) as workers:
-        for t in (0, 1):
+        for t in range(len(WEATHER)):
+            print("Encoding", WEATHER[t], flush=True)
             list(workers.map(add, [(k, t) for k in data["cases"]]))
     text = (
         Path("viewer.html")

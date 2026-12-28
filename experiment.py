@@ -193,8 +193,8 @@ def static():
 
 
 def run(case):
-    k, thaw, dt = case
-    key = f"run-{k}-{thaw}-{dt}"
+    k, weather, dt = case
+    key = f"run-{k}-{weather}-{dt}"
     frames = np.empty((73, 4, h, w), np.float32)
     budget = np.zeros((73, len(fields)))
     terrain = excavate(k)
@@ -226,7 +226,7 @@ def run(case):
         w,
         72,
         dt,
-        thaw,
+        weather,
         outlet,
         terrain * FT,
         tile,
@@ -270,7 +270,7 @@ if __name__ == "__main__":
             list(
                 executor.map(
                     run,
-                    [(k, t, 60) for t in (0, 1) for k in (0, 2, 3, 4, 5)]
+                    [(k, t, 60) for t in range(6) for k in (0, 2, 3, 4, 5)]
                     + [(3, 0, 30)],
                 )
             )

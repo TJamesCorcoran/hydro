@@ -38,15 +38,19 @@ extern "C" void spill(int h, int w, const double *z, double *filled) {
   }
 }
 
-extern "C" int run(int h, int w, int hours, int dt, int thaw, int outlet,
+extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
                    const double *z, const double *tile, const double *gate,
                    const double *pool, double sill, float *frames,
                    double *budget) {
   const int n = h * w;
+  if (weather < 0 || weather >= 6)
+    return -3;
+  const bool thaw = weather % 2;
+  const double storm = .0254 * (1 + weather / 2);
   V water(n), a(n), b(n), c(n), change(n), kx(n), ky(n);
   vector<int> edges, drains, lake, tail;
   double initial = 0, rain = 0, loss = 0, exported = 0, deep = 0,
-         snow = thaw ? .0254 : 0;
+         snow = thaw ? storm : 0;
   for (int i = 0; i < n; i++) {
     if (i < w || i >= n - w || i % w == 0 || i % w == w - 1)
       edges.push_back(i);
@@ -137,7 +141,7 @@ extern "C" int run(int h, int w, int hours, int dt, int thaw, int outlet,
     frames += 4 * n;
     double residual =
         initial + rain - surface - soil - snow * n - loss - exported - deep;
-    for (double x : {rain, surface, soil - initial + (thaw ? .0254 * n : 0),
+    for (double x : {rain, surface, soil - initial + (thaw ? storm * n : 0),
                      loss, exported, deep, through, piped, residual})
       *budget++ = x * area;
     through = piped = 0;
@@ -171,8 +175,8 @@ extern "C" int run(int h, int w, int hours, int dt, int thaw, int outlet,
     for (int step = 0; step < 12; step++) {
       constexpr double t = 300;
       double time = hr + step / 12.;
-      double r = time < 6 ? .0254 / 72 : 0;
-      double melt = thaw ? min(snow, .0254 / 288) : 0;
+      double r = time < 6 ? storm / 72 : 0;
+      double melt = thaw ? min(snow, storm / 288) : 0;
       snow -= melt;
       rain += n * r;
       double frozen = thaw ? max(0., 1 - time / 36.) : 0;
