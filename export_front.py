@@ -33,7 +33,7 @@ def numbers(name):
 
 def frames(key, reference):
     data = np.load(OUT / (key + ".npy"), mmap_mode="r")
-    if len(data) != 73:
+    if len(data) != (169 if key == "run-3-0-60" else 73):
         raise ValueError("Incomplete run " + key)
     result = []
     ref = np.load(OUT / (reference + ".npy"), mmap_mode="r")
@@ -54,12 +54,17 @@ def frames(key, reference):
     previous = None
     for i, frame in enumerate(data):
         coded = encode(frame)
-        if key != reference:
+        if key != reference and i < len(ref):
             coded ^= encode(ref[i])
             result.append(pack(coded))
         else:
             # Periodic full maps bound seek cost. Other frames use byte deltas.
-            result.append(pack(coded if i % STRIDE == 0 else coded - previous, 5))
+            result.append(
+                pack(
+                    coded if previous is None or i % STRIDE == 0 else coded - previous,
+                    5,
+                )
+            )
             previous = coded
     return result
 
@@ -172,8 +177,9 @@ def publish():
         k, t = pair
         key = f"run-{k}-{t}-60"
         budget = numbers(key)
+        count = 169 if (k, t) == (3, 0) else 73
         if (
-            np.shape(budget) != (73, 14)
+            np.shape(budget) != (count, 14)
             or not np.isfinite(budget).all()
             or min(min(r[11:]) for r in budget) < 0
             or max(abs(r[9]) for r in budget) > 0.1
@@ -192,7 +198,7 @@ def publish():
                     f"Weather or liquid budget mismatch in {key}, hour {hour}"
                 )
         # Same hourly diagnostics as the live worker, before display quantization.
-        fields = np.load(OUT / f"{key}.npy", mmap_mode="r").reshape(73, 4, -1)
+        fields = np.load(OUT / f"{key}.npy", mmap_mode="r").reshape(count, 4, -1)
         raw = fields[:, 0]
         nw = raw[:, data["plans"]["nw"]].astype(float)
         ne = raw[:, data["plans"]["ne"]].astype(float)
@@ -206,6 +212,10 @@ def publish():
                 @ np.array([0.4572 * 0.41, 0.6096 * 0.32])
             ) * factor
 
+        north_volume = (
+            raw[:, data["plans"]["northPond"]].astype(float).sum(axis=1) * factor
+        )
+        junction = data["plans"]["lines"][3]["outlet"]
         for row, v, u, w, sw, se in zip(
             budget, ne, north, nw, mobile("nw"), mobile("ne")
         ):
@@ -225,6 +235,10 @@ def publish():
                     w.sum() * factor,
                     sw,
                     se,
+                    float(raw[int(row[0]), junction]) / 0.3048,
+                    0,
+                    north_volume[int(row[0])],
+                    0,
                 ]
             )
         data["cases"][k]["runs"].append(

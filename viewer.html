@@ -159,10 +159,53 @@
       font-size: 11px;
       color: #536965;
     }
-    #time {
-      flex: 1;
-      min-width: 120px;
+    .timeScale {
+      flex: 1 1 300px;
+      min-width: 0;
+      padding: 0 5px;
     }
+    #time {
+      width: 100%;
+      display: block;
+      margin: 0;
+      cursor: pointer;
+    }
+    #timeTicks {
+      position: relative;
+      margin: 2px 8px 0;
+      height: 24px;
+      color: #536965;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    #timeTicks span {
+      position: absolute;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      line-height: 14px;
+    }
+    #timeTicks span::before {
+      content: "";
+      display: block;
+      width: 1px;
+      height: 4px;
+      background: #9eb6b0;
+      margin: 0 auto 1px;
+    }
+    #timeTicks .day::before {
+      height: 9px;
+      background: #164f48;
+    }
+    @media (max-width: 650px) {
+      .timeScale {
+        order: 2;
+        flex-basis: 100%;
+      }
+      #weather {
+        margin-left: auto;
+      }
+    }
+
     #clock {
       font-size: 18px;
       min-width: 64px;
@@ -361,6 +404,12 @@
         content: "Collector";
       }
     }
+    @media (max-width: 650px) {
+      .willow {
+        grid-column: 1/-1;
+        padding-left: 20px;
+      }
+    }
     #advice {
       color: #80521b;
     }
@@ -414,15 +463,19 @@
         <div class="flex">
           <div class="flex timeline">
             <b>timeline:</b> <button id="play">▶ Play</button
-            ><output id="clock"></output
-            ><input
-              type="range"
-              id="time"
-              min="0"
-              max="72"
-              value="12"
-              aria-label="Elapsed hours"
-            /><span id="weather"></span>
+            ><output id="clock"></output>
+            <div class="timeScale">
+              <input
+                type="range"
+                id="time"
+                min="0"
+                max="168"
+                value="12"
+                aria-label="Elapsed hours"
+              />
+              <div id="timeTicks" aria-hidden="true"></div>
+            </div>
+            <span id="weather"></span>
           </div>
           <div class="flex scenario">
             <label for="storm"><b>scenario:</b></label
@@ -442,7 +495,7 @@
         </div>
         <div id="progress" role="status"></div>
         <div class="muted" style="text-align: center">
-          <label><input id="week" type="checkbox" /> Run 7 days locally</label>
+          <label><input id="week" type="checkbox" checked /> 7 days</label>
           · Rain stops at hour 6 · Select a time on the chart or scrub the
           slider
         </div>
@@ -471,6 +524,14 @@
           The surface grid stays at 2 ft. Finer sampling resolves collector
           footprints and local flow paths. It cannot improve the original
           elevation data.
+        </p>
+        <label
+          ><input type="checkbox" id="freeOutlet" /> Unrestricted NW / NE
+          outlets</label
+        >
+        <p class="muted">
+          Diagnostic only. Bypass the North drain and discharge directly at the
+          far end of the Center forest drain. Pipe capacity still applies.
         </p>
         <div id="advice" class="muted"></div>
       </div>
@@ -562,9 +623,13 @@
           </p>
           <p>
             This field model uses three soil reservoirs, lateral flow above
-            till, a surface grid and a level-pool outlet. It is independent of
-            the synthetic ATS test. Parcel lines do not block water. The outer
-            grid boundary drains freely. No water enters from outside.
+            till, and a 2 ft surface grid. The northern network, seasonal pond
+            and Center forest drain use 15 second steps inside a 48 ft buffer.
+            The surrounding farm uses 60 seconds. Open channel faces exchange
+            every second using Manning roughness 0.04. Water must cross the
+            modeled bed at every step. It is independent of the synthetic ATS
+            test. Parcel lines do not block water. The outer grid boundary
+            drains freely. No water enters from outside.
           </p>
           <p>
             The 3 ft wide test trench aims at a straight grade, capped by the
@@ -603,7 +668,7 @@
               <strong id="volume"></strong>
             </div>
             <div>
-              <div class="muted">Center forest drain · preceding hour</div>
+              <div class="muted">Center forest · net at 180′, last hour</div>
               <strong id="flow"></strong>
             </div>
           </div>
@@ -611,7 +676,7 @@
           <div class="row muted">
             <span style="color: #136c98">● Stored gallons</span
             ><span style="color: #ad5c20">● Drain gal/h</span
-            ><span><span class="period">0–3 days</span></span>
+            ><span><span class="period">0–7 days</span></span>
           </div>
         </div>
         <details class="panel" id="capacityPanel">
@@ -633,6 +698,41 @@
           </table>
           <div id="hint" class="warn"></div>
         </details>
+        <div class="panel">
+          <div class="row">
+            <h2>North drain junction</h2>
+            <strong id="stage"></strong>
+          </div>
+          <canvas
+            class="plot"
+            id="headChart"
+            aria-label="Junction water level over time in feet"
+          ></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Water elevation · ft NAVD88</span
+            ><span class="period">0–7 days</span>
+          </div>
+          <div class="muted" id="outletNote"></div>
+          <h2 style="margin-top: 16px">Junction to forest outlet</h2>
+          <canvas
+            id="reach"
+            style="
+              display: block;
+              width: 100%;
+              height: 212px;
+              cursor: crosshair;
+            "
+            aria-label="North, Connector and Center forest profile in feet"
+          ></canvas>
+          <div class="row muted">
+            <span style="color: #94633f">● Ground</span
+            ><span style="color: #146553">● Bed</span
+            ><span style="color: #136c98">● Water</span>
+          </div>
+          <div class="muted" id="reachNote">
+            Hover or tap to locate a point on the map. Elevations in feet.
+          </div>
+        </div>
         <details class="panel" id="profilePanel">
           <summary>Center forest drain · north to south</summary>
           <canvas class="plot" id="profile"></canvas>
@@ -647,6 +747,30 @@
             <span id="alignment"></span>
           </div>
         </details>
+        <div class="panel">
+          <h2>North pond &amp; Willow Park</h2>
+          <div class="kpis">
+            <div>
+              <div class="muted">Stored in north pond</div>
+              <strong id="willowVolume"></strong>
+            </div>
+            <div>
+              <div class="muted">Willow Park · last hour</div>
+              <strong id="willowFlow"></strong>
+            </div>
+          </div>
+          <div class="muted" id="willowSources"></div>
+          <canvas
+            id="willowGraph"
+            class="plot"
+            aria-label="North pond storage and Willow Park discharge"
+          ></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Stored gallons</span
+            ><span style="color: #ad5c20">● Drain gal/h</span
+            ><span class="period">0–7 days</span>
+          </div>
+        </div>
         <div class="panel">
           <h2>South pond &amp; cider orchard</h2>
           <div class="muted">
@@ -666,7 +790,7 @@
           <div class="row muted">
             <span style="color: #136c98">● Stored gallons</span
             ><span style="color: #ad5c20">● Pipe gal/h</span
-            ><span><span class="period">0–3 days</span></span>
+            ><span><span class="period">0–7 days</span></span>
           </div>
           <div id="orchardSources" class="muted"></div>
           <p class="muted">
@@ -683,7 +807,7 @@
               <option value="17">NE discharge · net gal/h</option>
               <option value="20">North route storage · gal</option>
               <option value="27">Into seasonal pool · net gal/h</option>
-              <option value="7">Center outflow · gal/h</option>
+              <option value="7">Center net flow · gal/h</option>
               <option value="26">Collector storage · gal</option>
             </select>
           </div>
@@ -757,9 +881,9 @@
     const methods = {
       pipe: "Buried pipe",
       envelope: "Gravel envelope",
-      small: "4′ × 4′ bed",
-      bed: "8′ × 8′ bed",
-      large: "12′ × 12′ bed",
+      small: "4′ × 4′ gravel bed",
+      bed: "8′ × 8′ gravel bed",
+      large: "12′ × 12′ gravel bed",
       laterals: "Transverse laterals",
       herringbone: "Herringbone",
       surface: "Surface inlet",
@@ -818,12 +942,14 @@
       return spec;
     }
     // Keep hydraulic line indices stable while ordering controls from north to south.
-    for (const i of [2, 3, 4, 5, 1, 0]) {
+    for (const i of [6, 2, 3, 4, 5, 1, 0]) {
       const center = i === 5,
         north = i === 4;
       const { label, depth } = center
         ? { label: "Center forest drain", depth: k }
-        : P.lines[i];
+        : i === 6
+          ? P.willow
+          : P.lines[i];
       function menu(id, what, values, value, unit) {
         const select = document.createElement("select");
         select.id = id + i;
@@ -838,11 +964,14 @@
       check.id = "opt" + i;
       check.checked = center;
       name.append(check, label);
-      const depths = center
-        ? cases.filter(Boolean)
-        : north
-          ? [2, 3, 4]
-          : [1.5, 2, 2.5, 3, 3.5, 4];
+      const depths =
+        i === 6
+          ? [3, 3.5, 4, 4.5, 5, 6]
+          : center
+            ? cases.filter(Boolean)
+            : north
+              ? [2, 3, 4]
+              : [1.5, 2, 2.5, 3, 3.5, 4];
       $("options").append(name, menu("burial", "depth", depths, depth, " ft"));
       if (north) {
         const link = document.createElement("label");
@@ -857,8 +986,15 @@
         );
       } else if (!center) {
         $("options").append(
-          menu("size", "diameter", [4, 6, 8, 10, 12], 6, "″"),
+          menu("size", "diameter", [4, 6, 8, 10, 12], i === 6 ? 8 : 6, "″"),
         );
+        if (i === 6) {
+          const note = document.createElement("span");
+          note.className = "muted willow";
+          note.textContent = "Pond + perforated pipe";
+          $("options").append(note);
+          continue;
+        }
         const method = document.createElement("select"),
           params = document.createElement("div");
         method.className = "method";
@@ -872,10 +1008,24 @@
         $("options").append(method, params);
       }
     }
-    let hours = 72;
+    let hours = 168;
+    function ticks() {
+      $("timeTicks").replaceChildren();
+      for (let h = 0; h <= hours; h += 6) {
+        const tick = document.createElement("span");
+        tick.style.left = (100 * h) / hours + "%";
+        if (h % 24 === 0) {
+          tick.className = "day";
+          tick.textContent = h / 24 + "d";
+        }
+        $("timeTicks").append(tick);
+      }
+    }
+    ticks();
     $("week").onchange = () => {
       hours = $("week").checked ? 168 : 72;
       $("time").max = hours;
+      ticks();
       t = Math.min(t, hours);
       document
         .querySelectorAll(".period")
@@ -903,15 +1053,24 @@
       const north = $("opt4").checked ? +$("burial4").value : 0;
       const connector = $("connector").checked ? +$("link4").value : 0;
       const cuts = north || connector ? [north, connector] : null;
-      choices.push(cuts);
+      choices.push(
+        cuts,
+        $("opt6").checked ? [+$("burial6").value, +$("size6").value] : null,
+      );
       const notes = [];
+      if (choices[5])
+        notes.push(
+          "Willow Park · maximum burial under the rise, 0.25% minimum fall to daylight. North pond inlet plus soil intake.",
+        );
       if (choices[3])
         notes.push(
           "NE assumes 0.25% fall and a short extension to the ditch head. Outlet depth " +
             (choices[3][0] + P.lines[3].extra).toFixed(2) +
             " ft.",
         );
-      if (choices[2] || choices[3]) {
+      if ($("freeOutlet").checked && (choices[2] || choices[3])) {
+        notes.push("Diagnostic active · NW and NE bypass the junction.");
+      } else if (choices[2] || choices[3]) {
         if (!north)
           notes.push(
             "North drain off. A free outfall is assumed until the receiving cell ponds.",
@@ -940,14 +1099,22 @@
           : row,
       );
       showRows();
-      if (hours === 72 && !choices.some(Boolean)) return render();
+      const native = !choices.some(Boolean);
+      const cached = M.cases[k].runs[s].b;
+      if (native && cached.length > hours) return render();
       dem = null;
       $("map").removeAttribute("data-frame");
       $("map").setAttribute("aria-busy", "true");
       $("loading").hidden = false;
       $("loading").querySelector("b").textContent = "Starting simulation…";
       $("progress").textContent = "Computing locally · 0 / " + hours + " hours";
-      const job = (custom = { frames: [], b: [] });
+      const prefix = native ? cached.length : 0;
+      const job = (custom = {
+        frames: new Array(prefix),
+        b: cached.slice(0, prefix),
+        prefix,
+      });
+      if (prefix) render();
       const url = URL.createObjectURL(
         new Blob([$("solver").textContent], { type: "text/javascript" }),
       );
@@ -970,6 +1137,15 @@
             "Simulation complete · " + hours + " hours";
           return render();
         }
+        if (data.row[0] < prefix) {
+          $("progress").textContent =
+            "First 3 days ready · Computing full week locally · " +
+            data.row[0] +
+            " / " +
+            hours +
+            " hours";
+          return;
+        }
         job.frames.push(data.frame);
         job.b.push(data.row);
         const hour = data.row[0];
@@ -991,11 +1167,12 @@
         choices,
         designs,
         resolution: +$("resolution").value,
-        sill: capacity[cases.indexOf(k)][1],
+        free: $("freeOutlet").checked,
       });
     }
     // Keep the original paired default until the connector is set separately.
     $("resolution").onchange = configure;
+    $("freeOutlet").onchange = configure;
     let paired = true;
     $("options").onchange = ({ target }) => {
       if (target.id === "connector") paired = false;
@@ -1229,7 +1406,12 @@
       M.drains.forEach((a, i) => {
         if (!$(i < M.installed ? "lines" : "planned").checked) return;
         const index = P.lines.findIndex((line) => line.index === i);
-        const selected = index === 4 ? choices[4]?.[0] : choices[index];
+        const selected =
+          i === P.willow.index
+            ? choices[5]
+            : index === 4
+              ? choices[4]?.[0]
+              : choices[index];
         if (selected) {
           path(a, "#17363799", 5);
           path(a, "#ffb627", 2.7);
@@ -1319,6 +1501,18 @@
         } else p.fillRect(-2, 1, 4, 8);
         p.restore();
       }
+      if (marker !== null) {
+        const x = marker % W,
+          y = Math.floor(marker / W);
+        p.beginPath();
+        p.arc(X(x), Y(y), 6, 0, Math.PI * 2);
+        p.fillStyle = "white";
+        p.fill();
+        p.lineWidth = 3;
+        p.strokeStyle = "#91264d";
+        p.stroke();
+        label(x, y, Math.round(position) + "′", 10);
+      }
       label(206, 404, "Seasonal pool", -1);
       if ($("lines").checked) label(264, 515, "Outlet");
       label(342, 268, "North pond");
@@ -1380,9 +1574,19 @@
         }
         p.lineWidth = 2;
         p.beginPath();
-        ys.forEach((v, j) =>
-          p.lineTo(x(j), b - ((v - lo) / (hi - lo)) * (b - a)),
-        );
+        let gap = true;
+        ys.forEach((v, j) => {
+          if (v === null) {
+            gap = true;
+            return;
+          }
+          const y = b - ((v - lo) / (hi - lo)) * (b - a);
+          if (gap) {
+            p.moveTo(x(j), y);
+            p.fillRect(x(j) - 1, y - 1, 2, 2);
+          } else p.lineTo(x(j), y);
+          gap = false;
+        });
         p.stroke();
       }
       p.fillStyle = "#526965";
@@ -1401,7 +1605,7 @@
     }
     let reference = null;
     function results() {
-      return custom ? custom.b : M.cases[k].runs[s].b;
+      return custom ? custom.b : M.cases[k].runs[s].b.slice(0, hours + 1);
     }
     function description() {
       const parts = [
@@ -1409,6 +1613,11 @@
         $("storm").selectedOptions[0].textContent,
         "Center " + (k ? k + " ft" : "off"),
       ];
+      if (choices[5])
+        parts.push(
+          "Willow Park " + choices[5][0] + " ft max, " + choices[5][1] + "″",
+        );
+      if ($("freeOutlet").checked) parts.push("Unrestricted NW / NE");
       if (choices[4]?.[0]) parts.push("North " + choices[4][0] + " ft");
       if (choices[4]?.[1]) parts.push("Connector " + choices[4][1] + "″");
       for (let i = 0; i < 4; i++)
@@ -1569,7 +1778,7 @@
         <div class="kpis"><div><div class="muted">Stored on surface</div><strong id="${key}Vol"></strong></div>
         <div><div class="muted">${name} drain · preceding hour</div><strong id="${key}Flow"></strong></div></div>
         <canvas class="plot" id="${key}Graph" aria-label="${name} stored gallons and net drain flow"></canvas>
-        <div class="row muted"><span style="color:#136c98">● Stored gallons</span><span style="color:#ad5c20">● Drain gal/h</span><span class="period">0–3 days</span></div>
+        <div class="row muted"><span style="color:#136c98">● Stored gallons</span><span style="color:#ad5c20">● Drain gal/h</span><span class="period">0–7 days</span></div>
         <div class="muted" title="Soil water above 85% saturation at 6–48 inches, excluded from the blue curve. Negative pipe flow indicates backflow.">${fmt(cells.length * 4)} ft² depression · Mobile soil water <span id="${key}Soil"></span></div>
       </div>`,
       );
@@ -1595,11 +1804,132 @@
     $("profilePanel").ontoggle = () => {
       if ($("profilePanel").open) render();
     };
+    let position = null,
+      marker = null;
+    function reachPlot() {
+      const [ctx, width, height] = setup("reach");
+      const left = 34,
+        right = width - 10,
+        top = 28,
+        base = height - 24;
+      const [north, link, length] = P.breaks;
+      const x = (d) => left + (d * (right - left)) / length;
+      const data = P.reach.map(([d, i, g]) => [
+        d,
+        g,
+        z(i),
+        water(i) > 0 ? z(i) + water(i) / 12 : null,
+      ]);
+      const lo = Math.floor(Math.min(...data.map((r) => r[2]))),
+        hi =
+          Math.ceil(Math.max(...data.map((r) => Math.max(r[1], r[3] || 0)))) +
+          1;
+      const y = (v) => base - ((v - lo) * (base - top)) / (hi - lo);
+      ctx.font = "11px system-ui";
+      ctx.textAlign = "center";
+      [north, link, length].forEach((end, j) => {
+        const start = [0, north, link][j];
+        ctx.fillStyle = j === 1 ? "#faf0e2" : "#edf5f1";
+        ctx.fillRect(x(start), top, x(end) - x(start), base - top);
+        ctx.fillStyle = "#425854";
+        ctx.fillText(
+          ["North", "Connector", "Center forest"][j],
+          x((start + end) / 2),
+          16,
+          x(end) - x(start) - 3,
+        );
+        ctx.fillText(
+          Math.round(end) + "′",
+          Math.min(x(end), width - 16),
+          height - 6,
+        );
+      });
+      ctx.fillText("0′", left, height - 6);
+      for (let v = lo; v <= hi; v += 2) {
+        ctx.fillStyle = "#425854";
+        ctx.fillText(v, 15, y(v) + 3);
+        ctx.fillStyle = "#cbdad5";
+        ctx.fillRect(left, y(v), right - left, 1);
+      }
+      for (const [col, color] of [
+        [1, "#94633f"],
+        [2, "#146553"],
+        [3, "#136c98"],
+      ]) {
+        ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.lineWidth = col === 3 ? 2.5 : 1.5;
+        ctx.beginPath();
+        let gap = true;
+        for (const row of data) {
+          if (row[col] == null) {
+            gap = true;
+            continue;
+          }
+          const a = x(row[0]),
+            b = y(row[col]);
+          if (gap) {
+            ctx.moveTo(a, b);
+            ctx.fillRect(a - 1, b - 1, 2, 2);
+          } else ctx.lineTo(a, b);
+          gap = false;
+        }
+        ctx.stroke();
+      }
+      if (position !== null) {
+        const r = data.reduce((a, b) =>
+          Math.abs(a[0] - position) < Math.abs(b[0] - position) ? a : b,
+        );
+        marker = P.reach[data.indexOf(r)][1];
+        ctx.fillStyle = "#253936";
+        ctx.fillRect(x(r[0]), top, 1, base - top);
+        $("reachNote").textContent =
+          Math.round(r[0]) +
+          "′ · Ground " +
+          r[1].toFixed(2) +
+          " · Bed " +
+          r[2].toFixed(2) +
+          " · " +
+          (r[3] === null ? "Dry" : "Water " + r[3].toFixed(2));
+      }
+    }
+    $("reach").onpointermove = $("reach").onclick = (e) => {
+      if (!dem) return;
+      position =
+        clamp((e.offsetX - 34) / ($("reach").clientWidth - 44)) * P.breaks[2];
+      reachPlot();
+      draw();
+    };
     function update(t) {
-      const b = custom ? custom.b : M.cases[k].runs[s].b,
+      const b = results(),
         r = b[t],
         m = capacity[cases.indexOf(k)];
       diagnostics(b, t);
+      const floor = z(P.lines[3].outlet),
+        levels = b.map((row) => (row[31] > 0 ? floor + row[31] : null));
+      $("stage").textContent =
+        levels[t] === null ? "Dry" : levels[t].toFixed(2) + " ft";
+      const info = [2, 3]
+        .filter((i) => choices[i])
+        .map((i) => {
+          const line = P.lines[i],
+            bottom = line.start - choices[i][0] - line.slope * line.length;
+          return (
+            line.label.split(" ")[0] + " invert " + bottom.toFixed(2) + " ft"
+          );
+        });
+      $("outletNote").textContent = [
+        "Bed " + floor.toFixed(2) + " ft",
+        ...info,
+        ...($("freeOutlet").checked ? ["Bypass active"] : []),
+      ].join(" · ");
+      plot(
+        "headChart",
+        [[levels, "#136c98"]],
+        Math.floor(floor),
+        Math.max(Math.ceil(Math.max(...levels)), Math.floor(floor) + 1),
+        t,
+      );
+      reachPlot();
       for (const [name, storage, flow, soilIndex] of regions) {
         const key = name.toLowerCase(),
           rate = b.map((row) => row[flow]);
@@ -1617,6 +1947,24 @@
           t,
         );
       }
+      $("willowSources").textContent = choices[5]
+        ? fmt(r[34]) +
+          " gal from pond · " +
+          fmt(r[32] - r[34]) +
+          " gal from soil"
+        : "Willow Park drain off";
+      $("willowVolume").textContent = fmt(r[33]) + " gal";
+      $("willowFlow").textContent = fmt(r[32]) + " gal/h";
+      plot(
+        "willowGraph",
+        [
+          [b.map((v) => v[33]), "#136c98"],
+          [b.map((v) => v[32]), "#ad5c20"],
+        ],
+        0,
+        0,
+        t,
+      );
       $("southVolume").textContent = fmt(r[13]) + " gal";
       $("orchardFlow").textContent = fmt(r[11] + r[12]) + " gal/h";
       $("orchardSources").textContent =
@@ -1639,6 +1987,10 @@
       $("flow").textContent = fmt(r[7]) + " gal/h";
       $("clock").textContent = "Hr " + t;
       $("time").value = t;
+      $("time").setAttribute(
+        "aria-valuetext",
+        Math.floor(t / 24) + " days, " + (t % 24) + " hours",
+      );
       $("weather").textContent =
         (t < 6 ? "Rain" : "Rain ended") +
         (M.weather[s].snow && t < 24 ? " + melt" : "");
@@ -1741,8 +2093,10 @@
     }
     let lastBase;
     async function baseFrame(scenario, hour) {
-      const key = hour - (hour % M.stride);
-      const frames = M.cases[0].runs[scenario].frames;
+      // The default week has its own delta chain after the shared three-day maps.
+      const extra = hour > 72;
+      const key = Math.max(extra ? 73 : 0, hour - (hour % M.stride));
+      const frames = M.cases[extra ? k : 0].runs[scenario].frames;
       const prev = lastBase;
       const resume =
         prev && prev.s === scenario && prev.t >= key && prev.t <= hour;
@@ -1770,13 +2124,14 @@
         );
       if (custom && !custom.frames.length) return;
       const hour = Math.min(t, lastHour());
-      const [bands, f, base] = custom
-        ? [await cache.get(k), custom.frames[hour], null]
-        : await Promise.all([
-            cache.get(k),
-            k ? unpack(run.frames[t]) : baseFrame(s, t),
-            k ? baseFrame(s, t) : null,
-          ]);
+      const [bands, f, base] =
+        custom && hour >= custom.prefix
+          ? [await cache.get(k), custom.frames[hour], null]
+          : await Promise.all([
+              cache.get(k),
+              k && hour <= 72 ? unpack(run.frames[hour]) : baseFrame(s, hour),
+              k && hour <= 72 ? baseFrame(s, hour) : null,
+            ]);
       if (base) for (let i = 0; i < f.length; i++) f[i] ^= base[i];
       if (id !== token) return;
       if (choices[4] && !activeBands) {
@@ -1809,7 +2164,7 @@
       $("play").textContent = "▶ Play";
     }
     function lastHour() {
-      return custom ? Math.max(0, custom.frames.length - 1) : 72;
+      return custom ? Math.max(0, custom.frames.length - 1) : hours;
     }
     function seek(n) {
       t = Math.min(lastHour(), Math.max(0, n));

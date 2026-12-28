@@ -46,7 +46,8 @@ lib.run.argtypes = [ct.c_int] * 7 + [
     P,
     P,
     P,
-    ct.c_double,
+    P,
+    ct.c_int,
     ct.c_double,
     ct.c_double,
     F,
@@ -150,6 +151,30 @@ def pool(terrain):
 ref = pool(z)[1] > 0
 if ref.sum() < 30:
     raise ValueError("Inlet pool not found")
+# Same buffered footprint even with all proposals off. Reuse for mesh refinement.
+routes = [
+    sh.LineString(line)
+    for name, line in zip(paths["names"], paths["drains"])
+    if any(k in name.lower() for k in ("nw", "ne -", "north segment"))
+]
+if len(routes) != 3:
+    raise ValueError("Missing northern drainage network")
+north = next(
+    line
+    for name, line in zip(paths["names"], paths["drains"])
+    if "north segment" in name.lower()
+)
+routes.append(sh.LineString([north[-1], paths["drains"][0][0]]))
+network = rasterize(
+    [(g, 1) for g in routes],
+    out_shape=z.shape,
+    transform=from_origin(-0.5, -0.5, 1, -1),
+)
+fine = (
+    ndi.distance_transform_edt(~(ref | channel | (network > 0))) * STEP <= 48
+).astype(float)
+if fine[0].any() or fine[-1].any() or fine[:, [0, -1]].any():
+    raise ValueError("Refinement too close to computational boundary")
 fields = [
     "rain",
     "surface",
@@ -258,36 +283,14 @@ def static():
 def run(case):
     k, weather, dt = case
     key = f"run-{k}-{weather}-{dt}"
-    frames = np.empty((73, 4, h, w), np.float32)
-    budget = np.zeros((73, len(fields)))
+    hours = 168 if (k, weather, dt) == (3, 0, 60) else 72
+    frames = np.empty((hours + 1, 4, h, w), np.float32)
+    budget = np.zeros((hours + 1, len(fields)))
     terrain = excavate(k)
-    # Minimum connected spill to the end of Drain 2. Close all other edges.
-    tx, ty = paths["drains"][0][-1]
-    receiver = ((rr - ty) ** 2 + (cc - tx) ** 2 <= 25) & (terrain < 806.2)
-    corridor = channel | ref | receiver
-    # Find first accessible level by binary search over corridor elevations.
-    levels = np.unique(terrain[corridor])
-    lo, hi = 0, len(levels) - 1
-
-    def reached(i):
-        lab, _ = ndi.label(corridor & (terrain <= levels[i]))
-        return lab[seed] and np.any(lab[receiver] == lab[seed])
-
-    if not reached(hi):
-        raise ValueError("Channel is disconnected")
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if reached(mid):
-            hi = mid
-        else:
-            lo = mid + 1
-    sill = levels[lo] if k else np.inf
-    print("Outlet sill", k, sill, flush=True)
-    pools = ref.astype(float) - receiver.astype(float)
     status = lib.run(
         h,
         w,
-        72,
+        hours,
         dt,
         weather,
         outlet,
@@ -295,9 +298,10 @@ def run(case):
         terrain * FT,
         tile,
         gate if k else np.full_like(gate, -1),
-        pools,
+        ref.astype(float),
         soilK,
-        sill * FT,
+        fine,
+        15,
         intake * FT,
         slope,
         frames,
@@ -315,7 +319,7 @@ def run(case):
     np.savetxt(
         OUT / f"{key}.csv",
         np.column_stack(
-            (np.arange(73), budget[:, :9], volume, budget[:, 9:], south_volume)
+            (np.arange(hours + 1), budget[:, :9], volume, budget[:, 9:], south_volume)
         ),
         delimiter=",",
         fmt="%.7f",

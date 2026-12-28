@@ -1,5 +1,5 @@
 // Local subcells share a 2 ft soil reservoir and a hydraulic head in the collector.
-// Depths in metres, fluxes in cubic metres per 300 s exchange step.
+// Depths in metres, fluxes in cubic metres per exchange step.
 function corridor(line, design, w, h, original, K, step) {
   const ft = 0.3048,
     parent = (2 * ft) ** 2;
@@ -24,7 +24,7 @@ function corridor(line, design, w, h, original, K, step) {
     (((Math.PI * dia ** 2) / 4) * (dia / 4) ** (2 / 3) * Math.sqrt(slope)) /
     0.024;
   const ceiling = manning(d, line.slope),
-    branchCap = manning(branchSize * 0.0254, 0.0025) * 300;
+    branchRate = manning(branchSize * 0.0254, 0.0025);
   function sample(x, y) {
     const j = Math.floor(y) * w + Math.floor(x),
       fx = x % 1,
@@ -130,7 +130,7 @@ function corridor(line, design, w, h, original, K, step) {
     outlet = line.outlet,
     inlet = Math.round(cy) * w + Math.round(cx);
   if (!cells.length) throw Error("Empty collector footprint");
-  const maxStorage = cells.reduce((v, c) => v + c.volume, 0);
+
   const sums = new Float64Array(arms.length);
   let stored = 0;
   const result = {
@@ -141,12 +141,15 @@ function corridor(line, design, w, h, original, K, step) {
     peak: 0,
     stored: 0,
   };
-  function advance(water, A, B, C, ground, ice) {
+  const state = { advance, result, outlet, delta: 0, storage: 0 };
+  function advance(water, A, B, C, ground, ice, seconds, count, free) {
+    const branchCap = branchRate * seconds,
+      receivingArea = parent / count;
     const surfaceWater = water[inlet];
     const tail = ground[outlet] + water[outlet],
-      wet = water[outlet] > 1e-6;
+      wet = !free && water[outlet] > 1e-6;
     const downstream = wet ? Math.max(out, tail) : out;
-    if (wet && tail > out) result.submerged += 1 / 12;
+    if (wet && tail > out) result.submerged += seconds / 3600;
     const thaw = 1 - 0.99 * ice;
     // Compute the mobile water and the pressure in each local soil column.
     for (const c of cells) {
@@ -175,7 +178,7 @@ function corridor(line, design, w, h, original, K, step) {
           : 0;
         capacity += frac * c.volume;
         const soilHead = Math.max(local, c.gravel ? c.low : inv - c.offset);
-        let q = 300 * thaw * c.soil * c.sat ** 3 * (c.pore - soilHead);
+        let q = seconds * thaw * c.soil * c.sat ** 3 * (c.pore - soilHead);
         q = Math.max(-c.space * c.area, Math.min(c.mobile * c.area, q));
         if (q < 0)
           q *= Math.min(
@@ -190,10 +193,10 @@ function corridor(line, design, w, h, original, K, step) {
         if (c.gravel) {
           surface = Math.min(
             c.available * c.area,
-            300 * thaw * c.vertical * Math.max(0, c.stage - soilHead),
+            seconds * thaw * c.vertical * Math.max(0, c.stage - soilHead),
           );
           if (local > c.z && local > c.stage)
-            surface = -300 * c.vertical * (local - c.stage);
+            surface = -seconds * c.vertical * (local - c.stage);
           if (c.arm >= 0 && surface > 0) {
             surface = Math.min(surface, Math.max(0, branchCap - sums[c.arm]));
             sums[c.arm] += surface;
@@ -213,7 +216,7 @@ function corridor(line, design, w, h, original, K, step) {
         );
         const q = Math.min(
           surfaceWater * parent,
-          300 * 0.6 * 0.5 * 0.1524 ** 2 * Math.sqrt(19.62 * head),
+          seconds * 0.6 * 0.5 * 0.1524 ** 2 * Math.sqrt(19.62 * head),
         );
         supply += q;
         if (commit) water[inlet] -= q / parent;
@@ -230,14 +233,18 @@ function corridor(line, design, w, h, original, K, step) {
         : 0;
       // Solve Q = F sqrt(|head difference| - Q / receiving area)
       // so the finite receiving cell cannot overshoot equal stage in one step.
-      const F = 300 * part * manning(d, 1 / (line.length * ft));
+      const F = seconds * part * manning(d, 1 / (line.length * ft));
       const dh = Math.abs(diff);
       let discharge = F
         ? (2 * dh) /
-          (1 / parent + Math.sqrt(1 / parent ** 2 + (4 * dh) / F ** 2))
+          (1 / receivingArea +
+            Math.sqrt(1 / receivingArea ** 2 + (4 * dh) / F ** 2))
         : 0;
+      if (free) discharge = F * Math.sqrt(dh);
       if (diff < 0)
-        discharge = wet ? -Math.min(discharge, water[outlet] * parent) : 0;
+        discharge = wet
+          ? -Math.min(discharge, water[outlet] * receivingArea)
+          : 0;
       if (commit) {
         const residual = stored + supply - discharge - capacity;
         if (Math.abs(residual) > 1e-5 || !Number.isFinite(residual))
@@ -249,16 +256,16 @@ function corridor(line, design, w, h, original, K, step) {
               " m³)",
           );
         discharge = Math.max(
-          -water[outlet] * parent,
+          -water[outlet] * receivingArea,
           stored + supply - capacity,
         );
         stored = capacity;
-        water[outlet] += discharge / parent;
+        state.delta = discharge / parent;
         result.flow += discharge;
         result.inflow += supply;
         result.peak = Math.max(
           result.peak,
-          Math.abs(discharge) / (300 * ceiling),
+          Math.abs(discharge) / (seconds * ceiling),
         );
         result.reverse += Math.max(0, -discharge);
         result.stored = stored;
@@ -273,9 +280,79 @@ function corridor(line, design, w, h, original, K, step) {
       else lo = mid;
     }
     balance((lo + hi) / 2, true);
-    return stored / parent;
+    state.storage = stored / parent;
   }
-  return { advance, result };
+  return state;
+}
+
+// A gravity line from the north pond across a rise. Work upstream from
+// daylight to keep the invert falling while respecting maximum burial.
+function willowPipe(path, choice, terrain, conductivity, n) {
+  const ft = 0.3048,
+    area = 0.6096 ** 2,
+    slope = 0.0025;
+  const [limit, inches] = choice,
+    d = inches * 0.0254;
+  const { cells, stations } = path;
+  const outlet = cells.at(-1),
+    inlet = cells[0];
+  const invert = new Float64Array(cells.length);
+  invert[invert.length - 1] = terrain[outlet];
+  for (let j = cells.length - 2; j >= 0; j--) {
+    invert[j] = Math.max(
+      terrain[cells[j]] - limit,
+      invert[j + 1] + slope * (stations[j + 1] - stations[j]),
+    );
+  }
+  const opening = (Math.PI * d * d) / 4;
+  const maxRate = (opening * (d / 4) ** (2 / 3) * Math.sqrt(slope)) / 0.024;
+  const cover = cells.map((i, j) => terrain[i] - invert[j]);
+  if (Math.min(...cover.slice(1, -1)) < -0.01)
+    throw Error("Willow Park grade rises above ground");
+  const sill = Math.max(terrain[inlet], invert[0]) * ft;
+  const layers = [
+    [0.4572 * 0.41, 0.5, 1.5],
+    [0.6096 * 0.32, 2, 2],
+  ].map(([cap, top, thickness], layer) => ({
+    cap,
+    k: cells.map(
+      (i, j) =>
+        conductivity[(layer + 1) * n + i] *
+        Math.min(1, Math.max(0, (cover[j] - top) / thickness)),
+    ),
+    q: new Float64Array(cells.length),
+  }));
+  return (water, soil, z, ice, dt) => {
+    const tail = z[outlet] + water[outlet];
+    const head = Math.max(0, z[inlet] + water[inlet] - Math.max(tail, sill));
+    const intake = Math.min(
+      water[inlet],
+      head,
+      (0.6 * opening * Math.sqrt(19.62 * head) * dt) / area,
+    );
+    let total = intake;
+    for (const [l, { cap, k, q }] of layers.entries()) {
+      for (let j = 1; j < cells.length - 1; j++) {
+        const i = cells[j],
+          mobile = Math.max(0, soil[l][i] - 0.85 * cap);
+        q[j] =
+          tail >= invert[j] * ft
+            ? 0
+            : Math.min(
+                mobile,
+                (k[j] * dt * (1 - 0.99 * ice) * mobile) / (0.15 * cap),
+              );
+        total += q[j];
+      }
+    }
+    const scale = Math.min(1, (maxRate * dt) / area / Math.max(total, 1e-15));
+    water[inlet] -= intake * scale;
+    for (const [l, { q }] of layers.entries())
+      for (let j = 1; j < cells.length - 1; j++)
+        soil[l][cells[j]] -= q[j] * scale;
+    water[outlet] += total * scale;
+    return [total * scale * area, intake * scale * area];
+  };
 }
 
 // Embedded in the offline viewer. Only the selected storm runs in this worker.
@@ -288,7 +365,9 @@ onmessage = async ({ data }) => {
         k,
         s,
         choices,
-        sill,
+        fast = 15,
+        coarse = 60,
+        free = false,
         designs,
         resolution,
         hours = 72,
@@ -315,7 +394,7 @@ onmessage = async ({ data }) => {
     });
     const api = instance.exports;
     api._initialize();
-    const ptr = api.malloc(n * 72 + 88);
+    const ptr = api.malloc(n * 80 + 88);
     if (!ptr) throw Error("Not enough memory for the simulation");
     const view = (at, count) => new Float64Array(api.memory.buffer, at, count);
     const bed = view(ptr, n),
@@ -325,6 +404,9 @@ onmessage = async ({ data }) => {
       soilK = view(ptr + n * 32, 3 * n);
     soilK.set(new Float64Array(await expand(p.soil)));
     const original = new Float64Array(await expand(p.terrain));
+    const zone = view(ptr + n * 56, n);
+    zone.fill(0);
+    for (const i of p.fine) zone[i] = 1;
     bed.set(original);
     tile.fill(0);
     pool.fill(0);
@@ -354,12 +436,45 @@ onmessage = async ({ data }) => {
           ? corridor(p.lines[j], designs[j], w, h, original, soilK, resolution)
           : null,
       );
-    function collect(w, a, b, c, ice) {
+    // Shared outlets use one pre-step stage and equal shares of the cell
+    // area. Apply the summed volume once so neither pipe gets first access.
+    const active = channels.filter(Boolean);
+    const willow = choices[5]
+      ? willowPipe(p.willow, choices[5], original, soilK, n)
+      : null;
+    let willowFlow = 0,
+      willowIntake = 0;
+    for (const line of active)
+      line.count = active.filter((l) => l.outlet === line.outlet).length;
+    function collect(w, a, b, c, ice, fineDt, coarseDt) {
+      if (!active.length && !willow) return 0;
       const fields = [w, a, b, c, ptr].map((at) => view(at, n));
-      return channels.reduce(
-        (v, line) => v + (line ? line.advance(...fields, ice) : 0),
-        0,
-      );
+      if (willow && coarseDt) {
+        const [flow, intake] = willow(
+          fields[0],
+          [fields[2], fields[3]],
+          fields[4],
+          ice,
+          coarseDt,
+        );
+        willowFlow += flow;
+        willowIntake += intake;
+      }
+      for (let i = 0; i < channels.length; i++) {
+        const line = channels[i];
+        if (!line) continue;
+        const dt = i >= 2 ? fineDt : coarseDt;
+        line.delta = 0;
+        if (dt) line.advance(...fields, ice, dt, line.count, free && i >= 2);
+      }
+      let storage = 0;
+      for (const line of active) {
+        storage += line.storage;
+        if (free && (line === channels[2] || line === channels[3])) {
+          for (const i of p.tail) fields[0][i] += line.delta / p.tail.length;
+        } else fields[0][line.outlet] += line.delta;
+      }
+      return storage;
     }
     for (let i = 0; i < n; i++) bed[i] *= ft;
     let t = 0;
@@ -410,7 +525,17 @@ onmessage = async ({ data }) => {
         ) *
         0.6096 ** 2 *
         gal;
-      row.push(delivered * gal, volume(p.nw), mobile(p.nw), mobile(p.ne));
+      row.push(
+        delivered * gal,
+        volume(p.nw),
+        mobile(p.nw),
+        mobile(p.ne),
+        f[p.lines[3].outlet] / ft,
+        willowFlow * gal,
+        volume(p.northPond),
+        willowIntake * gal,
+      );
+      willowFlow = willowIntake = 0;
       if (!row.every(Number.isFinite) || Math.abs(row[9]) > 0.1)
         throw Error("Water budget failed at hour " + t);
       postMessage({ row, frame: out }, [out.buffer]);
@@ -420,7 +545,7 @@ onmessage = async ({ data }) => {
       h,
       w,
       hours,
-      60,
+      coarse,
       s,
       p.outlet,
       p.orchard,
@@ -429,11 +554,12 @@ onmessage = async ({ data }) => {
       ptr + n * 16,
       ptr + n * 24,
       ptr + n * 32,
-      k ? sill * ft : Infinity,
+      ptr + n * 56,
+      fast,
       p.intake * ft,
       p.slope,
-      ptr + n * 56,
-      ptr + n * 72,
+      ptr + n * 64,
+      ptr + n * 80,
     );
     if (code || t !== hours + 1)
       throw Error("Solver stopped at hour " + t + " (code " + code + ")");

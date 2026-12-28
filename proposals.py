@@ -48,6 +48,17 @@ def prepare():
             raise ValueError("Empty proposal or overlap with existing tile")
         return ids.tolist()
 
+    (willow_index,) = [
+        i
+        for i, name in enumerate(paths["names"])
+        if name.lower().startswith("willow park drain")
+    ]
+    willow_route = paths["drains"][willow_index]
+    willow = sh.LineString(willow_route)
+    willow_cells = cells(willow_route)
+    willow_cells.sort(key=lambda i: willow.project(sh.Point(i % e.w, i // e.w)))
+    if not e.pond.flat[willow_cells[0]] or e.pond.flat[willow_cells[-1]]:
+        raise ValueError("Check Willow Park pond inlet and outlet")
     north = points(lines[-1])
     connector = [north[-1], paths["drains"][0][0]]
     ditch, link = cells(north, 3), cells(connector, 3)
@@ -101,7 +112,50 @@ def prepare():
     nw_key = max((i for i in crossed if i), key=lambda i: sizes[i], default=0)
     if not nw_key or sizes[nw_key] < 10 or nw_key == key:
         raise ValueError("Check NW depression footprint against NE and the NW line")
+    # Sample the mapped path at roughly one point per grid cell.
+    from scipy.spatial import cKDTree
+
+    profile = []
+    distance = 0
+    breaks = []
+    for path, footprint in [
+        (north, ditch),
+        (connector, link),
+        (paths["drains"][0], ids(e.channel)),
+    ]:
+        segment = sh.LineString(path)
+        tree = cKDTree(np.column_stack(np.unravel_index(footprint, e.z.shape))[:, ::-1])
+        stations = np.linspace(0, segment.length, round(segment.length) + 1)
+        xy = sh.get_coordinates(sh.line_interpolate_point(segment, stations))
+        error, nearby = tree.query(xy)
+        if error.max() > 1.6:
+            raise ValueError("Profile misses channel")
+        for station, j in zip(stations, nearby):
+            i = footprint[j]
+            if profile and profile[-1][1] == i:
+                continue
+            profile.append(
+                [round(distance + station * e.STEP, 2), i, round(e.z.flat[i], 3)]
+            )
+        distance += segment.length * e.STEP
+        breaks.append(round(distance, 2))
+    if profile[0][1] != lines[3]["outlet"] or lines[2]["outlet"] != lines[3]["outlet"]:
+        raise ValueError("Check NW/NE junction")
     info = dict(
+        willow=dict(
+            index=willow_index,
+            cells=willow_cells,
+            stations=[
+                willow.project(sh.Point(i % e.w, i // e.w)) * e.STEP
+                for i in willow_cells
+            ],
+            label="Willow Park drain",
+            depth=4,
+        ),
+        northPond=ids(e.pond),
+        reach=profile,
+        breaks=breaks,
+        fine=ids(e.fine),
         nw=ids(depressions == nw_key),
         ne=ne,
         soil=packed(e.soilK.tobytes()),

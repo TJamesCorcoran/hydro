@@ -43,22 +43,28 @@ extern "C" void spill(int h, int w, const double *z, double *filled) {
 extern "C" __attribute__((import_module("env"), import_name("hour"))) void
 hour(float *, double *, double);
 extern "C" __attribute__((import_module("env"), import_name("collect"))) double
-collect(double *, double *, double *, double *, double);
+collect(double *, double *, double *, double *, double, int, int);
 #endif
 
 extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
                    int orchardOut, const double *z, const double *tile,
                    const double *gate, const double *pool, const double *soilK,
-                   double sill, double intake, double grade, float *frames,
-                   double *budget) {
+                   const double *zone, int fast, double intake, double grade,
+                   float *frames, double *budget) {
   const int n = h * w;
   auto pow4 = [](double x) { return x * x * x * x; };
   if (weather < 0 || weather >= 6)
     return -3;
   const bool thaw = weather % 2;
   const double storm = .0254 * (1 + weather / 2);
-  V water(n), a(n), b(n), c(n), change(n), kx(n), ky(n);
-  vector<int> edges, drains, lake, tail, orchard, south;
+  V water(n), a(n), b(n), c(n), change(n);
+  vector<int> edges, drains, orchard, south, local, coarse;
+  struct Face {
+    int i, j;
+  };
+  vector<Face> inner, stream;
+  if (fast <= 0 || dt <= 0 || dt % fast || 3600 % dt)
+    return -2;
   const double *topK = soilK, *midK = soilK + n, *lowK = soilK + 2 * n;
   double stored = 0;
 #ifdef __wasm__
@@ -78,26 +84,24 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       orchard.push_back(i);
     if (tile[i] == 3)
       south.push_back(i);
-    if (pool[i] > 0)
-      lake.push_back(i);
-    if (pool[i] < 0)
-      tail.push_back(i);
+    (zone[i] ? local : coarse).push_back(i);
+    auto face = [&](int j) {
+      if (zone[i] || zone[j]) {
+        inner.push_back({i, j});
+        if ((gate[i] >= 0 || tile[i] == 9) && (gate[j] >= 0 || tile[j] == 9))
+          stream.push_back({i, j});
+      }
+    };
+    if (i % w)
+      face(i - 1);
+    if (i >= w)
+      face(i - w);
     // Wetter initial valley soils, slight moisture deficit on ridges.
     double deficit = clamp(.04 + .003 * (z[i] - 246.), .02, .10);
     a[i] = capacity[0] * (1 - deficit * 1.35);
     b[i] = capacity[1] * (1 - deficit * .60);
     c[i] = capacity[2] * (1 - deficit * .65);
     initial += a[i] + b[i] + c[i] + snow;
-    // Track signed flow across the bed at a downstream section.
-    auto section = [&](int j) {
-      if (gate[i] < 0 || gate[j] < 0)
-        return 0.;
-      return double((gate[j] >= 180) - (gate[i] >= 180));
-    };
-    if (i % w < w - 1)
-      kx[i] = section(i + 1);
-    if (i < n - w)
-      ky[i] = section(i + w);
   }
   double through = 0, piped = 0, pondFlow = 0, collected = 0;
   if (sheep < 0 || orchardOut < 0 || orchardOut >= n || south.empty() ||
@@ -109,7 +113,7 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
   constexpr double diameter = .1016, nPipe = .024;
   const double pipeLimit = M_PI * diameter * diameter / 4 *
                            pow(diameter / 4, 2. / 3) * sqrt(grade) / nPipe *
-                           300 / area;
+                           dt / area;
   auto route_orchard = [&](double frozen) {
     double volume = 0, retained = 0;
     for (int i : south) {
@@ -129,13 +133,13 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
     const double head = max(0., surface - intake);
     const double grate = .6 * .5 * .1524 * (2. / 3) * sqrt(19.62) *
                          (pow(head, 1.5) - pow(max(0., head - .1524), 1.5)) *
-                         300 / area;
+                         dt / area;
     double available = min(grate, max(0., volume - retained));
     double supply = 0;
     auto uptake = [&](int i) {
       const double sat = b[i] / capacity[1];
       return min(max(0., b[i] - .85 * capacity[1]),
-                 midK[i] * 300 * (1 - .99 * frozen) * max(0., sat - .85) / .15 *
+                 midK[i] * dt * (1 - .99 * frozen) * max(0., sat - .85) / .15 *
                      (2. / 3));
     };
     for (int i : orchard)
@@ -158,53 +162,6 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
     water[orchardOut] += removed + intercepted;
     pondFlow += removed;
     collected += intercepted;
-  };
-  if (lake.empty() || tail.empty() || dt <= 0 || 300 % dt)
-    return -2;
-  sort(lake.begin(), lake.end(), [&](int i, int j) { return z[i] < z[j]; });
-  // Rapid mixing in the historical inlet pool. Route over the controlling
-  // bed elevation to the drawn-line terminus, retaining water in the mesh.
-  auto route_pool = [&]() {
-    double volume = 0, tailstage = 0;
-    for (int i : lake)
-      volume += water[i];
-    for (int i : tail)
-      tailstage += z[i] + water[i];
-    tailstage /= tail.size();
-    auto stage = [&](double v) {
-      double height = z[lake[0]];
-      int count = 0;
-      for (int i : lake) {
-        if (count && z[i] > height)
-          break;
-        height = count ? height + (z[i] - height) / (count + 1) : z[i] + v;
-        ++count;
-      }
-      return height;
-    };
-    if (isfinite(sill)) {
-      double control = max(sill, tailstage);
-      double excess = 0;
-      for (int i : lake)
-        excess += max(0., control - z[i]);
-      // Implicit broad-crested weir approximation (3 ft wide).
-      double lo = 0, hi = max(0., volume - excess);
-      for (int k = 0; k < 24 && hi - lo > 1e-10; k++) {
-        double q = (lo + hi) / 2;
-        double head = max(0., stage(volume - q) - control);
-        if (q * area > 300 * 1.6 * .9144 * head * sqrt(head))
-          hi = q;
-        else
-          lo = q;
-      }
-      volume -= lo;
-      through += lo;
-      for (int i : tail)
-        water[i] += lo / tail.size();
-    }
-    double height = stage(volume);
-    for (int i : lake)
-      water[i] = max(0., height - z[i]);
   };
   auto record = [&]() {
     double surface = 0, soil = 0;
@@ -240,9 +197,7 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
     return -1;
   // Pairwise exchange capped at equal stage, with a rough-surface velocity
   // limit.
-  auto exchange = [&](int i, int j, double sign) {
-    if (sign != 0)
-      return; // trench crossing represented by the pool outlet
+  auto exchange = [&](int i, int j, double seconds, bool channel) {
     double du = water[i], dv = water[j];
     if (du + dv < 1e-8)
       return;
@@ -255,26 +210,37 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
     double mobile = min(du, diff);
     if (mobile <= 1e-9)
       return;
-    double q =
-        min({du, .5 * diff, dt / dx * mobile * sqrt(mobile * diff / dx) * 2.});
+    double q;
+    if (channel) {
+      // Wide rectangular Manning flux across the higher bed, limited
+      // to equal stage. Short internal steps avoid one-cell/minute routing.
+      double depth = min(du, diff + dv);
+      double radius = depth * dx / (dx + 2 * depth);
+      q = seconds / dx * depth * pow(radius, 2. / 3) * sqrt(diff / dx) / .04;
+    } else
+      q = seconds / dx * mobile * sqrt(mobile * diff / dx) * 2.;
+    q = min(min(du, .5 * diff), q);
+    if (gate[i] >= 0 && gate[j] >= 0)
+      through += q * ((gate[j] >= 180) - (gate[i] >= 180));
 #ifdef __wasm__
     if (tile[i] == 9 || tile[j] == 9)
       delivered += q * ((pool[j] > 0) - (pool[i] > 0));
+#else
+    (void)pool;
 #endif
     water[i] -= q;
     water[j] += q;
   };
   for (int hr = 0; hr < hours; hr++) {
-    for (int step = 0; step < 12; step++) {
-      constexpr double t = 300;
-      double time = hr + step / 12.;
-      double r = time < 6 ? storm / 72 : 0;
-      double melt = thaw ? min(snow, storm / 288) : 0;
+
+    for (int step = 0; step < 3600 / dt; step++) {
+      double frozen = thaw ? max(0., 1. - (hr + step * dt / 3600.) / 36.) : 0.;
+      double r = hr < 6 ? storm * dt / 21600 : 0;
+      double melt = thaw ? min(snow, storm * dt / 86400) : 0;
       snow -= melt;
       rain += n * r;
-      double frozen = thaw ? max(0., 1 - time / 36.) : 0;
-      for (int i = 0; i < n; i++) {
-        water[i] += r + melt;
+      auto soil = [&](int i, double t) {
+        water[i] += (r + melt) * t / dt;
         double infiltrate = min(
             {water[i], capacity[0] - a[i], t * topK[i] * (1 - .98 * frozen)});
         a[i] += infiltrate;
@@ -296,9 +262,9 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
         double evap = min(a[i], t * 1e-8);
         a[i] -= evap;
         loss += evap;
-      }
+      };
       // Lateral Darcy-like exchange through a perched layer above till.
-      auto lateral = [&](int i, int j) {
+      auto lateral = [&](int i, int j, double t) {
         double u = max(0., b[i] - .85 * capacity[1]),
                v = max(0., b[j] - .85 * capacity[1]);
         double gradient = clamp((z[i] - z[j] + (u - v) / .15) / dx, -1., 1.);
@@ -307,20 +273,25 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
         change[i] -= q;
         change[j] += q;
       };
-      for (int i = 0; i < n; i++) {
-        if (i % w < w - 1)
-          lateral(i, i + 1);
-        if (i < n - w)
-          lateral(i, i + w);
-      }
-      for (int i = 0; i < n; i++) {
+      auto apply = [&](int i) {
         b[i] += change[i];
         change[i] = 0;
         if (b[i] > capacity[1]) {
           water[i] += b[i] - capacity[1];
           b[i] = capacity[1];
         }
+      };
+      for (int i : coarse)
+        soil(i, dt);
+      for (int i : coarse) {
+        if (i % w && !zone[i - 1])
+          lateral(i - 1, i, dt);
+        if (i >= w && !zone[i - w])
+          lateral(i - w, i, dt);
       }
+      for (int i : coarse)
+        apply(i);
+      const double t = dt;
       // Flush sheep grate. Perimeter-weir flow at low heads, orifice at depth.
       const double head =
           max(0., min(water[sheep],
@@ -344,31 +315,51 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       }
       water[outlet] += total;
       piped += total;
-#ifdef __wasm__
-      stored = collect(water.data(), a.data(), b.data(), c.data(), frozen);
-#endif
       route_orchard(frozen);
-      route_pool();
-      for (int s = 0; s < 300 / dt; s++) {
-        bool reverse = (step * (300 / dt) + s) % 2;
-        for (int k = 0; k < n; k++) {
-          int i = reverse ? n - 1 - k : k;
-          if (reverse) {
-            if (i >= w)
-              exchange(i - w, i, ky[i - w]);
-            if (i % w)
-              exchange(i - 1, i, kx[i - 1]);
-          } else {
-            if (i % w < w - 1)
-              exchange(i, i + 1, kx[i]);
-            if (i < n - w)
-              exchange(i, i + w, ky[i]);
+      // Each face belongs to one clock. Cross-boundary transfers debit
+      // and credit the same two live reservoirs during each short step.
+      bool reverse = step % 2;
+      for (int k = 0; k < (int)coarse.size(); ++k) {
+        int i = coarse[reverse ? coarse.size() - 1 - k : k];
+        if (i % w && !zone[i - 1])
+          exchange(i - 1, i, dt, false);
+        if (i >= w && !zone[i - w])
+          exchange(i - w, i, dt, false);
+      }
+      for (int sub = 0; sub < dt; sub += fast) {
+        for (int i : local)
+          soil(i, fast);
+        for (auto [i, j] : inner)
+          lateral(i, j, fast);
+        for (int i : local)
+          apply(i);
+        for (auto [i, j] : inner) {
+          if (!zone[i])
+            apply(i);
+          if (!zone[j])
+            apply(j);
+        }
+#ifdef __wasm__
+        stored = collect(water.data(), a.data(), b.data(), c.data(), frozen,
+                         fast, sub == 0 ? dt : 0);
+#endif
+        bool rev = (step * (dt / fast) + sub / fast) % 2;
+        for (int k = 0; k < (int)inner.size(); ++k) {
+          auto [i, j] = inner[rev ? inner.size() - 1 - k : k];
+          if ((gate[i] < 0 && tile[i] != 9) || (gate[j] < 0 && tile[j] != 9))
+            exchange(i, j, fast, false);
+        }
+        for (int sec = 0; sec < fast; ++sec) {
+          bool back = (step * dt + sub + sec) % 2;
+          for (int k = 0; k < (int)stream.size(); ++k) {
+            auto [i, j] = stream[back ? stream.size() - 1 - k : k];
+            exchange(i, j, 1, true);
           }
         }
-        for (int i : edges) {
-          exported += water[i];
-          water[i] = 0;
-        }
+      }
+      for (int i : edges) {
+        exported += water[i];
+        water[i] = 0;
       }
     }
     if (!record())

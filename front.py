@@ -46,7 +46,10 @@ def build():
     names += [
         name
         for name in marks
-        if name.lower().startswith("drain ")
+        if (
+            name.lower().startswith("drain ")
+            or name.lower().startswith("willow park drain")
+        )
         and name not in names
         and marks[name].find(".//{*}LineString") is not None
     ]
