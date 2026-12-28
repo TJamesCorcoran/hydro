@@ -111,6 +111,39 @@
       justify-content: space-between;
       margin-bottom: 10px;
     }
+    .map-frame {
+      position: relative;
+    }
+    #loading:not([hidden]) {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 7px;
+      color: #f2f4ef;
+      text-align: center;
+    }
+    #loading::before {
+      content: "";
+      width: 32px;
+      height: 32px;
+      margin-bottom: 6px;
+      border: 3px solid #ffffff40;
+      border-top-color: #7ee7ce;
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #loading::before {
+        animation: none;
+      }
+    }
     #map {
       width: 100%;
       height: clamp(480px, 63vh, 780px);
@@ -352,10 +385,17 @@
               </div>
             </div>
           </div>
-          <canvas
-            id="map"
-            aria-label="Elevation and simulated water map"
-          ></canvas>
+          <div class="map-frame">
+            <canvas
+              id="map"
+              aria-busy="true"
+              aria-label="Elevation and simulated water map"
+            ></canvas>
+            <div id="loading" role="status">
+              <b>Loading the map…</b>
+              <span>This takes a few seconds.</span>
+            </div>
+          </div>
           <div id="legend"></div>
           <div id="probe">
             Move across the map to inspect a cell. Drag to pan.
@@ -456,9 +496,11 @@
             ><span style="color: #1179a1">Target bed with cut limit</span>
           </div>
           <div class="warn">
-            Check 160–170 ft from the inlet first. At a 3 ft limit, moving the
-            route 5 ft either way changes the modeled pool from about 80 to
-            24,430 gallons. Survey before digging.
+            The highlighted stretch is 160–170 ft along Drain 2 from its
+            northern inlet. The model suggests a high spot here could hold water
+            in the seasonal pond. Check the actual trench bottom with a level.
+            At a 3 ft limit, moving the route 5 ft either way changes the
+            modeled pool from about 80 to 24,430 gallons. Survey before digging.
           </div>
         </div>
         <div class="panel">
@@ -526,7 +568,12 @@
       im = rc.createImageData(W, H);
     const cases = M.capacity.map((r) => r[0]),
       cache = new Map();
+    function finishLoading() {
+      $("loading").hidden = true;
+      $("map").setAttribute("aria-busy", "false");
+    }
     function error(e) {
+      finishLoading();
       $("err").textContent = "Unable to display the model. " + e;
       stop();
     }
@@ -796,7 +843,7 @@
         p.restore();
       }
       label(206, 404, "Seasonal pool", -1);
-      label(245, 475, "Check 160–170 ft");
+      label(245, 475, "Possible high spot · 165 ft");
       label(264, 515, "Outlet");
       label(342, 268, "North pond");
       label(457, 600, "South pond", -1);
@@ -1026,6 +1073,7 @@
       update();
       color();
       draw();
+      finishLoading();
       $("map").dataset.frame = [k, s, t].join("-");
     }
     function stop() {
