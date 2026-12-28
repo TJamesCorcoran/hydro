@@ -15,11 +15,11 @@ import experiment as e
 def prepare():
     paths = e.paths
     specs = [
-        ("south tile", "far south", 3),
-        ("West", "west", 3),
-        ("NW", "nw", 2),
-        ("NE", "ne -", 2),
-        ("north trench", "north segment", 3),
+        ("SE drain", "far south", 3),
+        ("West drain", "west", 3),
+        ("NW drain", "nw", 2),
+        ("NE drain", "ne -", 2),
+        ("North drain", "north segment", 3),
     ]
     lines = []
     for label, key, depth in specs:
@@ -101,8 +101,10 @@ def prepare():
     for k in [0, 2, 3, 4, 5]:
         z = e.excavate(k)
         info["beds"][k] = z[e.channel].tolist()
-        for ft in [2, 3, 4]:
-            for inches in [8, 10, 12]:
+        for ft in [0, 2, 3, 4]:
+            for inches in [0, 8, 10, 12]:
+                if not (ft or inches):
+                    continue
                 bed = z.copy()
                 bed.flat[ditch] = e.z.flat[ditch] - ft
                 bed.flat[link] = np.minimum(

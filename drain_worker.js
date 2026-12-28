@@ -44,11 +44,11 @@ onmessage = async ({ data }) => {
     p.tiles.forEach((cells, j) => cells.forEach((i) => (tile[i] = j + 1)));
     p.lake.forEach((i) => (pool[i] = 1));
     p.tail.forEach((i) => (pool[i] = -1));
-    const north = choices[4];
-    if (north) {
-      for (const i of p.ditch) bed[i] -= north[0];
+    const cuts = choices[4];
+    if (cuts) {
+      for (const i of p.ditch) bed[i] -= cuts[0];
       for (const i of p.link)
-        bed[i] = Math.min(bed[i], original[i] - north[1] / 12);
+        bed[i] = Math.min(bed[i], original[i] - cuts[1] / 12);
     }
     choices.slice(0, 4).forEach((choice, j) => {
       if (!choice) return;

@@ -19,7 +19,15 @@ with sync_playwright() as pw:
     assert page.is_checked("#opt5")
     assert page.locator("#options input").evaluate_all(
         "els=>els.map(e=>e.parentElement.textContent.trim())"
-    ) == ["NW", "NE", "north trench", "Center forest trench", "West", "south tile"]
+    ) == [
+        "NW drain",
+        "NE drain",
+        "North drain",
+        "Connector drain",
+        "Center forest drain",
+        "West drain",
+        "SE drain",
+    ]
     assert page.locator("#options select:visible").count() == 11
     layers = set()
     for existing in (True, False):
@@ -47,11 +55,22 @@ with sync_playwright() as pw:
         "2",
         "3",
     ]
-    assert [page.input_value(f"#size{i}") for i in range(5)] == ["6"] * 4 + ["10"]
+    assert [page.input_value(f"#size{i}") for i in range(4)] == ["6"] * 4
+    assert page.input_value("#link4") == "10"
     page.check("#opt4")
-    page.wait_for_selector('[data-frame="3-0-0"]')
-    assert "Connector included" in page.inner_text("#advice")
-    page.wait_for_selector('[data-frame="3-0-2"]')
+    page.wait_for_selector('[data-frame^="3-0-"]')
+    assert page.is_checked("#connector")
+    page.uncheck("#connector")
+    page.wait_for_selector('[data-frame^="3-0-"]')
+    assert page.evaluate("choices[4]") == [3, 0]
+    page.uncheck("#opt4")
+    page.wait_for_selector('[data-frame="3-0-12"]')
+    page.check("#connector")
+    page.wait_for_selector('[data-frame^="3-0-"]')
+    assert page.evaluate("choices[4]") == [0, 10]
+    page.check("#opt4")
+    assert page.evaluate("choices[4]") == [3, 10]
+    page.wait_for_function("Number(document.querySelector('#time').value) >= 2")
     assert page.get_attribute("#time", "max") == "72"
     page.click("#play")
     page.wait_for_function("Number(document.querySelector('#time').value) >= 4")
@@ -59,15 +78,17 @@ with sync_playwright() as pw:
     page.click("#play")
 
     page.click('#rows [data-k="0"]')
-    page.wait_for_selector('[data-frame="0-0-0"]')
-    assert "29,933" in page.inner_text("#rows")
+    page.wait_for_selector('[data-frame^="0-0-"]')
+    assert page.evaluate(
+        "capacity[0][4]===P.pools['0-3-10'][3] && capacity[0][4]>M.capacity[0][4]"
+    )
     page.select_option("#storm", "5")
-    page.wait_for_selector('[data-frame="0-5-0"]')
-    page.select_option("#size4", "8")
+    page.wait_for_selector('[data-frame^="0-5-"]')
+    page.select_option("#link4", "8")
     page.select_option("#burial4", "2")
     page.check("#opt3")
     assert "below ditch floor" in page.inner_text("#advice")
-    page.select_option("#size4", "10")
+    page.select_option("#link4", "10")
     page.select_option("#burial4", "3")
     page.select_option("#storm", "0")
     page.check("#opt5")
@@ -85,10 +106,11 @@ with sync_playwright() as pw:
     assert page.evaluate("custom.b.every(r=>Math.abs(r[9])<0.1)")
     assert page.evaluate("[14,15,16,17].every(i=>custom.b.some(r=>r[i]>0))")
     assert page.inner_text("#volume") != baseline
+    page.uncheck("#connector")
     for i in range(5):
         page.uncheck(f"#opt{i}")
     page.wait_for_selector('[data-frame="3-0-12"]')
     assert page.inner_text("#volume") == baseline
     assert not errors, errors
     browser.close()
-    print("Verified all five proposals, cancellation, budgets and baseline restoration")
+    print("Verified all six proposals, cancellation, budgets and baseline restoration")

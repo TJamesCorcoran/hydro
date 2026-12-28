@@ -297,7 +297,7 @@
       font-size: 14px;
     }
     #options .connector {
-      padding-left: 34px;
+      padding-left: 12px;
       color: #526965;
     }
     @media (max-width: 900px) {
@@ -360,7 +360,7 @@
         >
       </div>
       <div class="muted">
-        17.24 acres · 2 ft grid · Screening model<br />Center forest trench
+        17.24 acres · 2 ft grid · Screening model<br />Center forest drain
       </div>
     </header>
     <div id="err" role="alert"></div>
@@ -404,10 +404,11 @@
       <div id="options"><b>Model drains</b><b>Depth</b><b>Pipe size</b></div>
       <div>
         <p class="muted">
-          Tile depth is measured to the pipe bottom at the inlet. West and south
-          tile have separate outlets. NW and NE feed the north trench when
-          enabled. Otherwise the model assumes free discharge. The north trench
-          includes a connector across the seasonal pool.
+          Tile depth is measured to the pipe bottom at the inlet. West and SE
+          drains have separate outlets. NW and NE drains feed the North drain
+          when enabled. Otherwise the model assumes free discharge. The
+          Connector drain crosses the seasonal pool and can be switched
+          separately.
         </p>
         <div id="advice" class="muted"></div>
       </div>
@@ -480,7 +481,7 @@
             Move across the map to inspect a cell. Drag to pan.
           </div>
           <div class="muted">
-            Gold lines · center trench and enabled drains &nbsp; / &nbsp;
+            Gold lines · Center forest drain and enabled drains &nbsp; / &nbsp;
             turquoise · tiles &nbsp; / &nbsp; dashed pink · proposals &nbsp; /
             &nbsp; white dashes · mapped basin. Light gray · driveway. House and
             barn symbols mark approximate roof outlines. Topo lines every 2 ft,
@@ -534,14 +535,14 @@
               <strong id="volume"></strong>
             </div>
             <div>
-              <div class="muted">Center forest trench · preceding hour</div>
+              <div class="muted">Center forest drain · preceding hour</div>
               <strong id="flow"></strong>
             </div>
           </div>
           <canvas id="graph" class="plot"></canvas>
           <div class="row muted">
             <span style="color: #136c98">● Stored gallons</span
-            ><span style="color: #ad5c20">● Trench gal/h</span
+            ><span style="color: #ad5c20">● Drain gal/h</span
             ><span>0–72 hours</span>
           </div>
         </div>
@@ -565,7 +566,7 @@
           <div id="hint" class="warn"></div>
         </div>
         <div class="panel">
-          <h2>Center forest trench · north to south</h2>
+          <h2>Center forest drain · north to south</h2>
           <canvas class="plot" id="profile"></canvas>
           <div class="row muted">
             <span>2019 ground · ft NAVD88</span
@@ -657,7 +658,7 @@
       const center = i === 5,
         north = i === 4;
       const { label, depth } = center
-        ? { label: "Center forest trench", depth: k }
+        ? { label: "Center forest drain", depth: k }
         : P.lines[i];
       function menu(id, what, values, value, unit) {
         const select = document.createElement("select");
@@ -682,11 +683,13 @@
       if (north) {
         const link = document.createElement("label");
         link.className = "connector";
-        link.htmlFor = "size4";
-        link.textContent = "Connector";
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.id = "connector";
+        link.append(toggle, "Connector drain");
         $("options").append(
           link,
-          menu("size", "connector depth", [8, 10, 12], 10, "″"),
+          menu("link", "connector depth", [8, 10, 12], 10, "″"),
         );
       } else if (!center) {
         $("options").append(
@@ -703,13 +706,18 @@
       activeBands = null;
       ++token;
       $("err").textContent = $("progress").textContent = "";
-      choices = P.lines.map((_, i) =>
-        $("opt" + i).checked
-          ? [+$("burial" + i).value, +$("size" + i).value]
-          : null,
-      );
-      const north = choices[4],
-        notes = [];
+      choices = P.lines
+        .slice(0, 4)
+        .map((_, i) =>
+          $("opt" + i).checked
+            ? [+$("burial" + i).value, +$("size" + i).value]
+            : null,
+        );
+      const north = $("opt4").checked ? +$("burial4").value : 0;
+      const connector = $("connector").checked ? +$("link4").value : 0;
+      const cuts = north || connector ? [north, connector] : null;
+      choices.push(cuts);
+      const notes = [];
       if (choices[3])
         notes.push(
           "NE assumes 0.25% fall and a short extension to the ditch head. Outlet depth " +
@@ -719,27 +727,27 @@
       if (choices[2] || choices[3]) {
         if (!north)
           notes.push(
-            "No north trench selected. Assumes free discharge at the ditch head.",
+            "North drain off. Assumes free discharge at the ditch head.",
           );
         else if (
           [2, 3].some(
-            (i) => choices[i] && choices[i][0] + P.lines[i].extra > north[0],
+            (i) => choices[i] && choices[i][0] + P.lines[i].extra > north,
           )
         )
           notes.push(
             "Outlet below ditch floor. Flow assumes an outlet excavation.",
           );
       }
-      if (north)
+      if (cuts)
         notes.push(
-          "Connector included. Topo lines show terrain before the north cut.",
+          "Topo lines show terrain before the North and Connector drain cuts.",
         );
       $("advice").textContent = notes.join(" ");
       capacity = M.capacity.map((row) =>
-        north
+        cuts
           ? [
               row[0],
-              ...P.pools[[row[0], ...north].join("-")].slice(0, 4),
+              ...P.pools[[row[0], ...cuts].join("-")].slice(0, 4),
               ...row.slice(5),
             ]
           : row,
@@ -793,12 +801,15 @@
         sill: capacity[cases.indexOf(k)][1],
       });
     }
-    $("options").onchange = (e) => {
-      if (
-        e.target.type === "checkbox" ||
-        $("opt" + e.target.id.slice(-1)).checked
-      )
-        configure();
+    // Keep the original paired default until the connector is set separately.
+    let paired = true;
+    $("options").onchange = ({ target }) => {
+      if (target.id === "connector") paired = false;
+      if (target.id === "opt4" && paired)
+        $("connector").checked = target.checked;
+      const toggle =
+        target.id === "link4" ? $("connector") : $("opt" + target.id.slice(-1));
+      if (target.type === "checkbox" || toggle.checked) configure();
     };
     function finishLoading() {
       $("loading").hidden = true;
@@ -1020,11 +1031,11 @@
       }
       M.drains.forEach((a, i) => {
         if (!$(i < M.installed ? "lines" : "planned").checked) return;
-        const selected = choices[P.lines.findIndex((line) => line.index === i)];
+        const index = P.lines.findIndex((line) => line.index === i);
+        const selected = index === 4 ? choices[4]?.[0] : choices[index];
         if (selected) {
           path(a, "#17363799", 5);
           path(a, "#ffb627", 2.7);
-          if (i === P.lines[4].index) path(P.connector, "#ffb627", 2.7);
           if (i === P.lines[3].index)
             path([a.at(-1), M.drains[P.lines[4].index][0]], "#ffb627", 2.7);
           return;
@@ -1039,6 +1050,10 @@
           dash,
         );
       });
+      if ($("planned").checked && choices[4]?.[1]) {
+        path(P.connector, "#17363799", 5);
+        path(P.connector, "#ffb627", 2.7);
+      }
       function label(x, y, text, off = 8) {
         p.font = "600 12px system-ui";
         let tw = p.measureText(text).width + 14,
@@ -1271,7 +1286,7 @@
         fmt(r[8]) +
         " gal · orchard " +
         fmt(r[11] + r[12]) +
-        " gal · trench " +
+        " gal · Center forest drain " +
         fmt(r[7]) +
         " gal";
       if (custom)
