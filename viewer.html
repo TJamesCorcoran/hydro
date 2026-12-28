@@ -259,7 +259,7 @@
     }
     .controls {
       display: grid;
-      grid-template-columns: minmax(385px, 2fr) 3fr;
+      grid-template-columns: minmax(515px, 1.4fr) 1fr;
       gap: 14px 24px;
       align-items: center;
     }
@@ -281,7 +281,7 @@
     }
     #options {
       display: grid;
-      grid-template-columns: 1fr auto auto;
+      grid-template-columns: 1fr auto auto minmax(130px, auto);
       align-items: center;
       gap: 4px 12px;
       font-size: 14px;
@@ -314,6 +314,51 @@
       #options select {
         padding: 4px 2px;
         font-size: 13px;
+      }
+    }
+    .parameters {
+      grid-column: 1/-1;
+      background: #eff5f1;
+      padding: 8px;
+      border-radius: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 12px;
+    }
+    .parameters:empty {
+      display: none;
+    }
+    #options .parameters label {
+      display: inline-flex;
+    }
+    #options .method {
+      max-width: 180px;
+    }
+    #neChart {
+      height: 142px;
+    }
+    #summary6 td:first-child {
+      text-align: left;
+    }
+    #referenceNote {
+      overflow-wrap: anywhere;
+      margin: 8px 0;
+    }
+    @media (max-width: 590px) {
+      #options {
+        grid-template-columns: 1fr auto auto;
+      }
+      #options .method {
+        grid-column: 1/-1;
+        max-width: none;
+        margin: 0 0 6px 20px;
+      }
+      #methodTitle {
+        display: none;
+      }
+      #options .method:before {
+        content: "Collector";
       }
     }
     #advice {
@@ -401,14 +446,30 @@
           scrub the slider
         </div>
       </div>
-      <div id="options"><b>Model drains</b><b>Depth</b><b>Pipe size</b></div>
+      <div id="options">
+        <b>Model drains</b><b>Depth</b><b>Pipe size</b
+        ><b id="methodTitle">Collection method</b>
+      </div>
       <div>
         <p class="muted">
           Tile depth is measured to the pipe bottom at the inlet. West and SE
           drains have separate outlets. NW and NE drains feed the North drain
-          when enabled. Otherwise the model assumes free discharge. The
-          Connector drain crosses the seasonal pool and can be switched
-          separately.
+          when enabled. Outlet water levels can slow or reverse proposed pipe
+          flow. Select a drain to simulate its collector. The NE inlet follows
+          the LiDAR low point.
+        </p>
+        <label
+          >Collector grid
+          <select id="resolution">
+            <option value="1">12″</option>
+            <option value=".5" selected>6″</option>
+            <option value=".25">3″</option>
+          </select></label
+        >
+        <p class="muted">
+          The surface grid stays at 2 ft. Finer sampling resolves collector
+          footprints and local flow paths. It cannot improve the original
+          elevation data.
         </p>
         <div id="advice" class="muted"></div>
       </div>
@@ -510,9 +571,14 @@
             pond. The south pond has a modeled maximum depth of 2.5 ft, assumed
             2:1 banks and a flat bottom. Its 4″ perforated pipe in gravel drains
             the pond and collects groundwater on the way to the mapped far end.
-            The model treats 18″ below historical grade as the intake invert and
-            uses an estimated mean slope. Actual bed, pipe grades, pond bottom
-            and groundwater are unsurveyed. Flow rates and timing are
+            The north-facing 6″ square opening spans 6–12″ below the pond rim.
+            The sheep drain has a flush 6″ square grate. Both assume 50% clear
+            area. The three soil layers use dominant-component USDA SSURGO
+            conductivity. Proposed collectors exchange water through soil and
+            gravel with a shared pipe head and a variable downstream water
+            level. Model results are sensitive to grade, saturation, filter
+            resistance and the assumed storage. Actual bed, pipe grades, pond
+            bottom and groundwater are unsurveyed. Flow rates and timing are
             illustrative.
           </p>
           <p>
@@ -527,6 +593,50 @@
         </details>
       </section>
       <section class="sidebar">
+        <div class="panel">
+          <div class="row">
+            <h2>NE depression</h2>
+            <button id="focusNE">Zoom to NE</button>
+          </div>
+          <div class="kpis">
+            <div>
+              <div class="muted">Surface water</div>
+              <strong id="neVol"></strong>
+            </div>
+            <div>
+              <div class="muted">NE outlet · last hour</div>
+              <strong id="neFlow"></strong>
+            </div>
+          </div>
+          <div class="flex">
+            <select aria-label="NE diagnostics" id="metric">
+              <option value="18">Ponded water · gal</option>
+              <option value="22">Collector intake · net gal/h</option>
+              <option value="17">NE discharge · net gal/h</option>
+              <option value="20">North route storage · gal</option>
+              <option value="27">Into seasonal pool · net gal/h</option>
+              <option value="7">Center outflow · gal/h</option>
+              <option value="26">Collector storage · gal</option>
+            </select>
+          </div>
+          <canvas class="plot" id="neChart"></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Current</span
+            ><span style="color: #ad5c20">● Reference</span
+            ><span>Negative = reverse</span>
+          </div>
+          <div class="flex">
+            <button id="pin">Save reference</button
+            ><button id="clearRef" hidden>Clear</button>
+          </div>
+          <div id="referenceNote" class="muted"></div>
+          <table id="summary6"></table>
+          <p class="muted">
+            Statistics cover completed hours. Ponding starts at 0.1″. Recovery
+            measures time from peak volume to 10% remaining. The NE footprint is
+            fixed across runs.
+          </p>
+        </div>
         <div class="panel">
           <h2>Seasonal pond</h2>
           <div class="kpis">
@@ -619,6 +729,7 @@
     /* WORKER */
   </script>
   <script>
+    /* GEOMETRY */
     const M = null; // MODEL_DATA
     const $ = (id) => document.getElementById(id),
       W = M.w,
@@ -653,6 +764,70 @@
       worker,
       activeBands,
       capacity = M.capacity;
+    let designs = [];
+    const methods = {
+      pipe: "Buried pipe",
+      envelope: "Gravel envelope",
+      small: "4′ × 4′ bed",
+      bed: "8′ × 8′ bed",
+      large: "12′ × 12′ bed",
+      laterals: "Transverse laterals",
+      herringbone: "Herringbone",
+      surface: "Surface inlet",
+      custom: "Custom bed + laterals",
+    };
+    function parameters(i) {
+      const method = $("method" + i).value,
+        group = $("params" + i);
+      group.replaceChildren();
+      function field(key, title, list, value, unit) {
+        const label = document.createElement("label"),
+          select = document.createElement("select");
+        select.dataset.key = key;
+        select.setAttribute("aria-label", P.lines[i].label + " " + title);
+        for (const n of list)
+          select.add(new Option(n + unit, n, n === value, n === value));
+        label.append(title, select);
+        group.append(label);
+      }
+      if (["small", "bed", "large", "custom"].includes(method)) {
+        const side = method === "small" ? 4 : method === "large" ? 12 : 8;
+        field("width", "Width", [4, 6, 8, 10, 12, 16], side, " ft");
+        field("length", "Length", [4, 6, 8, 10, 12, 16], side, " ft");
+        field(
+          "thickness",
+          "Stone",
+          [6, 12, 18, 24, 36],
+          side === 4 ? 12 : 18,
+          "″",
+        );
+        field("cover", "Cover", [3, 6, 9, 12, 18], 6, "″");
+      }
+      if (["laterals", "herringbone", "custom"].includes(method)) {
+        field("branches", "Branches", [1, 2, 3, 4, 5], 3, "");
+        field("span", "Span", [10, 15, 20, 25, 30], 20, " ft");
+        field("spacing", "Spacing", [5, 8, 10, 12, 15], 10, " ft");
+        field("branchSize", "Branch pipe", [3, 4, 6], 4, "″");
+      }
+      if (["laterals", "herringbone", "custom", "envelope"].includes(method))
+        field("envelope", "Envelope", [12, 18, 24, 30], 12, "″");
+      if (!["surface", "pipe"].includes(method))
+        field("stone", "Gravel K", [0.001, 0.01, 0.1], 0.01, " m/s");
+    }
+    function readDesign(line, i) {
+      const preset = $("method" + i).value;
+      const spec = {
+        depth: +$("burial" + i).value,
+        diameter: +$("size" + i).value,
+        method: ["large", "small"].includes(preset) ? "bed" : preset,
+        stone: 0.01,
+        envelope: 12,
+        branchSize: 4,
+      };
+      for (const el of $("params" + i).querySelectorAll("select"))
+        spec[el.dataset.key] = +el.value;
+      return spec;
+    }
     // Keep hydraulic line indices stable while ordering controls from north to south.
     for (const i of [2, 3, 4, 5, 1, 0]) {
       const center = i === 5,
@@ -695,9 +870,21 @@
         $("options").append(
           menu("size", "diameter", [4, 6, 8, 10, 12], 6, "″"),
         );
+        const method = document.createElement("select"),
+          params = document.createElement("div");
+        method.className = "method";
+        method.id = "method" + i;
+        method.setAttribute("aria-label", label + " collection method");
+        for (const [id, title] of Object.entries(methods))
+          method.add(new Option(title, id));
+        params.id = "params" + i;
+        params.className = "parameters";
+        method.onchange = () => parameters(i);
+        $("options").append(method, params);
       }
     }
     function configure() {
+      designs = P.lines.slice(0, 4).map(readDesign);
       k = $("opt5").checked ? +$("burial5").value : 0;
       stop();
       worker?.terminate();
@@ -705,6 +892,7 @@
       custom = null;
       activeBands = null;
       ++token;
+      $("pin").disabled = true;
       $("err").textContent = $("progress").textContent = "";
       choices = P.lines
         .slice(0, 4)
@@ -727,7 +915,7 @@
       if (choices[2] || choices[3]) {
         if (!north)
           notes.push(
-            "North drain off. Assumes free discharge at the ditch head.",
+            "North drain off. A free outfall is assumed until the receiving cell ponds.",
           );
         else if (
           [2, 3].some(
@@ -735,7 +923,7 @@
           )
         )
           notes.push(
-            "Outlet below ditch floor. Flow assumes an outlet excavation.",
+            "Outlet below ditch floor. Check the grade. A wet receiving cell can back up the pipe.",
           );
       }
       if (cuts)
@@ -798,17 +986,23 @@
         k,
         s,
         choices,
+        designs,
+        resolution: +$("resolution").value,
         sill: capacity[cases.indexOf(k)][1],
       });
     }
     // Keep the original paired default until the connector is set separately.
+    $("resolution").onchange = configure;
     let paired = true;
     $("options").onchange = ({ target }) => {
       if (target.id === "connector") paired = false;
       if (target.id === "opt4" && paired)
         $("connector").checked = target.checked;
-      const toggle =
-        target.id === "link4" ? $("connector") : $("opt" + target.id.slice(-1));
+      const toggle = target.dataset.key
+        ? $("opt" + target.closest(".parameters").id.slice(-1))
+        : target.id === "link4"
+          ? $("connector")
+          : $("opt" + target.id.slice(-1));
       if (target.type === "checkbox" || toggle.checked) configure();
     };
     function finishLoading() {
@@ -1036,6 +1230,29 @@
         if (selected) {
           path(a, "#17363799", 5);
           path(a, "#ffb627", 2.7);
+          if (index >= 0 && index < 4) {
+            const d = designs[index],
+              g = layout(P.lines[index], d);
+            if (g.box) {
+              path(g.box, "#fff8d9", 2);
+              p.fillStyle = "#ffb627aa";
+              p.fill();
+            }
+            for (const arm of g.arms) {
+              path(arm, "#173637", 3);
+              path(arm, "#ffb627", 1.6);
+            }
+            if (d.method === "envelope")
+              path(
+                g.route,
+                "#f4bb5999",
+                Math.max(2, (d.envelope * scale) / 24),
+              );
+            if (d.method === "surface") {
+              p.fillStyle = "white";
+              p.fillRect(X(a[0][0]) - 4, Y(a[0][1]) - 4, 8, 8);
+            }
+          }
           if (i === P.lines[3].index)
             path([a.at(-1), M.drains[P.lines[4].index][0]], "#ffb627", 2.7);
           return;
@@ -1172,10 +1389,174 @@
         p.fillRect(x(mark) - 0.5, a, 1, b - a);
       }
     }
+    let reference = null;
+    function results() {
+      return custom ? custom.b : M.cases[k].runs[s].b;
+    }
+    function description() {
+      const parts = [
+        $("storm").selectedOptions[0].textContent,
+        "Center " + (k ? k + " ft" : "off"),
+      ];
+      if (choices[4]?.[0]) parts.push("North " + choices[4][0] + " ft");
+      if (choices[4]?.[1]) parts.push("Connector " + choices[4][1] + "″");
+      for (let i = 0; i < 4; i++)
+        if (choices[i]) {
+          const d = designs[i],
+            fields = [
+              P.lines[i].label,
+              d.depth + " ft",
+              d.diameter + "″",
+              methods[d.method],
+            ];
+          if (d.width)
+            fields.push(
+              d.width +
+                " × " +
+                d.length +
+                " ft, " +
+                d.thickness +
+                "″ stone, " +
+                d.cover +
+                "″ cover",
+            );
+          if (d.branches)
+            fields.push(
+              d.branches +
+                " × " +
+                d.span +
+                " ft at " +
+                d.spacing +
+                " ft, " +
+                d.branchSize +
+                "″ pipe",
+            );
+          if (d.method !== "surface" && d.method !== "pipe")
+            fields.push("K " + d.stone + " m/s");
+          if (d.branches || d.method === "envelope")
+            fields.push(d.envelope + "″ envelope");
+          parts.push(fields.join(" "));
+        }
+      parts.push(12 * +$("resolution").value + "″ collector grid");
+      return parts.join(" · ");
+    }
+    function metrics(rows) {
+      const peak = rows.reduce((a, b) => (a[18] > b[18] ? a : b));
+      const recovered = rows.find(
+        (row) => row[0] > peak[0] && row[18] <= 0.1 * peak[18],
+      );
+      const max = (i) => Math.max(...rows.map((r) => r[i]));
+      const sum = (i) => rows.reduce((v, r) => v + r[i], 0);
+      return [
+        max(19),
+        rows.filter((r) => r[19] >= 0.1).length,
+        peak[18] && recovered ? recovered[0] - peak[0] : null,
+        rows[24]?.[18],
+        rows.at(-1)[18],
+        100 * max(25),
+        sum(24),
+        sum(23),
+        max(21),
+        sum(27),
+        max(7),
+      ];
+    }
+    function diagnostics(rows, hour) {
+      $("neVol").textContent = fmt(rows[hour][18]) + " gal";
+      $("neFlow").textContent = fmt(rows[hour][17]) + " gal/h";
+      const index = +$("metric").value;
+      const curves = [[rows.map((r) => r[index]), "#136c98"]];
+      if (reference)
+        curves.push([reference.rows.map((r) => r[index]), "#ad5c20"]);
+      const values = curves.flatMap((c) => c[0]);
+      plot(
+        "neChart",
+        curves,
+        Math.floor(Math.min(0, ...values)),
+        Math.ceil(Math.max(1, ...values)),
+        hour,
+      );
+      $("pin").disabled = rows.length !== 73;
+      $("clearRef").hidden = !reference;
+      $("referenceNote").textContent =
+        (reference ? "Reference · " + reference.name + " · " : "") +
+        "Through hour " +
+        (rows.length - 1) +
+        (rows.length < 73 ? " · Complete the run to save it." : "");
+      const a = metrics(rows),
+        b = reference ? metrics(reference.rows.slice(0, rows.length)) : null;
+      const labels = [
+        "Peak depth (in)",
+        "Ponding (h)",
+        "90% recovery (h)",
+        "At 24 h (gal)",
+        "Latest (gal)",
+        "Peak vs full flow (%)",
+        "Outlet submerged (h)",
+        "Reverse flow (gal)",
+        "North max (in)",
+        "Net to pool (gal)",
+        "Center peak (gal/h)",
+      ];
+      const pretty = (v, i) =>
+        v == null
+          ? "—"
+          : v.toLocaleString("en-US", {
+              maximumFractionDigits: [0, 5, 6, 8].includes(i) ? 2 : 0,
+            });
+      $("summary6").innerHTML =
+        "<tr><th>NE drainage</th><th>Current</th>" +
+        (b ? "<th>Ref.</th><th>Δ</th>" : "") +
+        "</tr>" +
+        labels
+          .map(
+            (label, i) =>
+              "<tr><td>" +
+              label +
+              "</td><td>" +
+              pretty(a[i], i) +
+              "</td>" +
+              (b
+                ? "<td>" +
+                  pretty(b[i], i) +
+                  "</td><td>" +
+                  pretty(a[i] == null || b[i] == null ? null : a[i] - b[i], i) +
+                  "</td>"
+                : "") +
+              "</tr>",
+          )
+          .join("");
+    }
+    $("metric").onchange = () => render();
+    $("pin").onclick = () => {
+      if (results().length === 73)
+        reference = { name: description(), rows: results() };
+      render();
+    };
+    $("clearRef").onclick = () => {
+      reference = null;
+      render();
+    };
+    $("focusNE").onclick = () => {
+      $("view").value = "basin";
+      setView();
+      [cx, cy] = P.lines[3].route[0];
+      zoom = 4;
+      draw();
+      $("map").scrollIntoView({ block: "center" });
+    };
+    $("neChart").onclick = (e) => {
+      stop();
+      seek(
+        Math.round((72 * (e.offsetX - 42)) / ($("neChart").clientWidth - 84)),
+      );
+    };
+
     function update(t) {
       const b = custom ? custom.b : M.cases[k].runs[s].b,
         r = b[t],
         m = capacity[cases.indexOf(k)];
+      diagnostics(b, t);
       $("southVolume").textContent = fmt(r[13]) + " gal";
       $("orchardFlow").textContent = fmt(r[11] + r[12]) + " gal/h";
       $("orchardSources").textContent =
@@ -1264,7 +1645,7 @@
         "Rain",
         "Snowmelt",
         "Standing & moving water",
-        "Change in soil water",
+        "Soil and collector storage change",
         "Evaporation",
         "Flow off grid",
         "Deep drainage",

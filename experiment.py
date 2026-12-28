@@ -45,6 +45,7 @@ lib.run.argtypes = [ct.c_int] * 7 + [
     P,
     P,
     P,
+    P,
     ct.c_double,
     ct.c_double,
     ct.c_double,
@@ -52,6 +53,8 @@ lib.run.argtypes = [ct.c_int] * 7 + [
     P,
 ]
 lib.run.restype = ct.c_int
+soilK = np.load(OUT / "conduct.npy")
+assert soilK.shape == (3, h, w) and (soilK > 0).all()
 gate = np.full_like(z, -1.0)
 gate[channel] = along
 tile = rasterize(
@@ -59,6 +62,8 @@ tile = rasterize(
     out_shape=z.shape,
     transform=from_origin(-0.5, -0.5, 1, -1),
 ).astype(float)
+sheep_x, sheep_y = map(round, paths["drains"][2][0])
+tile[sheep_y, sheep_x] = 8
 rr, cc = np.indices(z.shape)
 pond = sh.contains_xy(sh.Polygon(paths["pond"]), cc, rr)
 outlet = int(np.argmin(np.where(pond, z, np.inf)))
@@ -108,6 +113,7 @@ tile[south] = 3
 trial = z.copy()
 trial[south] = z.min() - 5
 rim = escape(trial)[south].min()
+intake = rim - 1.0  # lower lip of north-facing grate
 z[south] = rim - np.minimum(2.5, ndi.distance_transform_edt(south)[south] * STEP / 2)
 original = escape(z)
 southDepth = (original - z)[south]
@@ -290,6 +296,7 @@ def run(case):
         tile,
         gate if k else np.full_like(gate, -1),
         pools,
+        soilK,
         sill * FT,
         intake * FT,
         slope,

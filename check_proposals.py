@@ -28,7 +28,16 @@ with sync_playwright() as pw:
         "West drain",
         "SE drain",
     ]
-    assert page.locator("#options select:visible").count() == 11
+    assert page.locator("#options select:visible").count() == 15
+    page.click("#pin")
+    page.select_option("#method3", "bed")
+    assert page.locator("#params3 select").evaluate_all("els=>els.map(e=>e.value)") == [
+        "8",
+        "8",
+        "18",
+        "6",
+        "0.01",
+    ]
     layers = set()
     for existing in (True, False):
         for proposed in (True, False):
@@ -103,6 +112,9 @@ with sync_playwright() as pw:
     page.evaluate("seek(12)")
     page.wait_for_selector('[data-frame="3-0-12"]')
     assert page.get_attribute("#time", "max") == "72"
+    assert page.evaluate(
+        "reference.rows.length===73 && custom.b.every(r=>r.length===28 && r.every(Number.isFinite))"
+    )
     assert page.evaluate("custom.b.every(r=>Math.abs(r[9])<0.1)")
     assert page.evaluate("[14,15,16,17].every(i=>custom.b.some(r=>r[i]>0))")
     assert page.inner_text("#volume") != baseline

@@ -65,6 +65,10 @@ def prepare():
         slope = max(0.0025, fall / length)
         x, y = map(round, route[-1])
         line.update(
+            route=route,
+            length=length,
+            start=float(height[0]),
+            end=float(height[-1]),
             cells=cells(route),
             outlet=y * e.w + x,
             slope=slope,
@@ -79,7 +83,22 @@ def prepare():
 
     tx, ty = paths["drains"][0][-1]
     receiver = ((e.rr - ty) ** 2 + (e.cc - tx) ** 2 <= 25) & (e.z < 806.2)
+    # Fixed NE depression mask, independent of experimental ditch cuts.
+    from scipy.ndimage import label
+
+    terrain = e.excavate(3)
+    depressions, _ = label(e.escape(terrain) > terrain + 1e-8)
+    nx, ny = map(round, points(lines[3])[0])
+    key = depressions[ny, nx]
+    if not key:
+        raise ValueError("NE inlet outside a depression")
+    ne = ids(depressions == key)
+    if len(ne) < 10:
+        raise ValueError("Check NE inlet and depression footprint")
     info = dict(
+        ne=ne,
+        soil=packed(e.soilK.tobytes()),
+        sheep=ids(e.tile == 8)[0],
         lines=lines,
         connector=connector,
         ditch=ditch,

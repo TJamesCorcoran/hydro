@@ -40,39 +40,39 @@ extern "C" void spill(int h, int w, const double *z, double *filled) {
 
 #ifdef __wasm__
 // Browser worker streams one hour at a time instead of allocating 73 grids.
-extern "C" __attribute__((import_module("env"), import_name("hour")))
-void hour(float *, double *);
-struct Plan {
-  double depth, diameter, slope, outlet, flow;
-};
-static Plan plans[4];
-extern "C" Plan *settings() { return plans; }
+extern "C" __attribute__((import_module("env"), import_name("hour"))) void
+hour(float *, double *, double);
+extern "C" __attribute__((import_module("env"), import_name("collect"))) double
+collect(double *, double *, double *, double *, double);
 #endif
 
 extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
                    int orchardOut, const double *z, const double *tile,
-                   const double *gate, const double *pool, double sill,
-                   double intake, double grade, float *frames, double *budget) {
+                   const double *gate, const double *pool, const double *soilK,
+                   double sill, double intake, double grade, float *frames,
+                   double *budget) {
   const int n = h * w;
+  auto pow4 = [](double x) { return x * x * x * x; };
   if (weather < 0 || weather >= 6)
     return -3;
   const bool thaw = weather % 2;
   const double storm = .0254 * (1 + weather / 2);
   V water(n), a(n), b(n), c(n), change(n), kx(n), ky(n);
   vector<int> edges, drains, lake, tail, orchard, south;
+  const double *topK = soilK, *midK = soilK + n, *lowK = soilK + 2 * n;
+  double stored = 0;
 #ifdef __wasm__
-  vector<int> lines[4];
+  double delivered = 0;
 #endif
+  int sheep = -1;
   double initial = 0, rain = 0, loss = 0, exported = 0, deep = 0,
          snow = thaw ? storm : 0;
   for (int i = 0; i < n; i++) {
     if (i < w || i >= n - w || i % w == 0 || i % w == w - 1)
       edges.push_back(i);
-#ifdef __wasm__
-    if (tile[i] >= 4 && tile[i] < 8)
-      lines[int(tile[i]) - 4].push_back(i);
-#endif
-    if (tile[i] == 1)
+    if (tile[i] == 8)
+      sheep = i;
+    if (tile[i] == 1 || tile[i] == 8)
       drains.push_back(i);
     if (tile[i] == 2)
       orchard.push_back(i);
@@ -100,8 +100,8 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       ky[i] = section(i + w);
   }
   double through = 0, piped = 0, pondFlow = 0, collected = 0;
-  if (orchardOut < 0 || orchardOut >= n || south.empty() || orchard.empty() ||
-      grade <= 0)
+  if (sheep < 0 || orchardOut < 0 || orchardOut >= n || south.empty() ||
+      orchard.empty() || grade <= 0)
     return -4;
   sort(south.begin(), south.end(), [&](int i, int j) { return z[i] < z[j]; });
   // Supply-limited perforations plus direct pond intake, sharing a single
@@ -116,18 +116,34 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       volume += water[i];
       retained += max(0., intake - z[i]);
     }
-    // Only the upper 12 of 18 inches of the middle layer supply the
-    // gravel trench above the 18-inch invert. Assume the same response
-    // time as the northern perforated lines in the absence of field data.
-    double factor = (12. / 18) * (1 - .99 * frozen) * 300 / 21600;
+    // Vertical 6-inch square opening. Integrate the submerged portion
+    // of the grate, limiting the step to water above its lower edge.
+    double surface = z[south[0]];
+    int wet = 0;
+    for (int i : south) {
+      if (wet && z[i] > surface)
+        break;
+      surface = wet ? surface + (z[i] - surface) / (wet + 1) : z[i] + volume;
+      ++wet;
+    }
+    const double head = max(0., surface - intake);
+    const double grate = .6 * .5 * .1524 * (2. / 3) * sqrt(19.62) *
+                         (pow(head, 1.5) - pow(max(0., head - .1524), 1.5)) *
+                         300 / area;
+    double available = min(grate, max(0., volume - retained));
     double supply = 0;
+    auto uptake = [&](int i) {
+      const double sat = b[i] / capacity[1];
+      return min(max(0., b[i] - .85 * capacity[1]),
+                 midK[i] * 300 * (1 - .99 * frozen) * max(0., sat - .85) / .15 *
+                     (2. / 3));
+    };
     for (int i : orchard)
-      supply += max(0., b[i] - .85 * capacity[1]) * factor;
-    double available = max(0., volume - retained);
+      supply += uptake(i);
     double fraction = min(1., pipeLimit / max(1e-15, supply + available));
     double intercepted = supply * fraction, removed = available * fraction;
     for (int i : orchard)
-      b[i] -= max(0., b[i] - .85 * capacity[1]) * factor * fraction;
+      b[i] -= uptake(i) * fraction;
     double stage = z[south[0]];
     int count = 0;
     for (int i : south) {
@@ -204,17 +220,16 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       frames[3 * n + i] = c[i] / capacity[2];
     }
 
-    double residual =
-        initial + rain - surface - soil - snow * n - loss - exported - deep;
+    double residual = initial + rain - surface - soil - stored - snow * n -
+                      loss - exported - deep;
     for (double x :
-         {rain, surface, soil - initial + (thaw ? storm * n : 0), loss,
+         {rain, surface, soil + stored - initial + (thaw ? storm * n : 0), loss,
           exported, deep, through, piped, residual, pondFlow, collected})
       *budget++ = x * area;
 #ifdef __wasm__
-    hour(frames, budget - 11);
+    hour(frames, budget - 11, delivered * area);
+    delivered = 0;
     budget -= 11;
-    for (auto &p : plans)
-      p.flow = 0;
 #else
     frames += 4 * n;
 #endif
@@ -242,6 +257,10 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       return;
     double q =
         min({du, .5 * diff, dt / dx * mobile * sqrt(mobile * diff / dx) * 2.});
+#ifdef __wasm__
+    if (tile[i] == 9 || tile[j] == 9)
+      delivered += q * ((pool[j] > 0) - (pool[i] > 0));
+#endif
     water[i] -= q;
     water[j] += q;
   };
@@ -256,20 +275,22 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       double frozen = thaw ? max(0., 1 - time / 36.) : 0;
       for (int i = 0; i < n; i++) {
         water[i] += r + melt;
-        double infiltrate =
-            min({water[i], capacity[0] - a[i], t * 1e-5 * (1 - .98 * frozen)});
+        double infiltrate = min(
+            {water[i], capacity[0] - a[i], t * topK[i] * (1 - .98 * frozen)});
         a[i] += infiltrate;
         water[i] -= infiltrate;
         double flow =
             min({capacity[1] - b[i], max(0., a[i] - .75 * capacity[0]),
-                 t * 4e-6 * (1 - .99 * frozen)});
+                 t * midK[i] * (1 - .99 * frozen) * pow4(a[i] / capacity[0])});
         b[i] += flow;
         a[i] -= flow;
-        flow = min({capacity[2] - c[i], max(0., b[i] - .8 * capacity[1]),
-                    t * 1e-6 * (1 - .99 * frozen)});
+        flow =
+            min({capacity[2] - c[i], max(0., b[i] - .8 * capacity[1]),
+                 t * lowK[i] * (1 - .99 * frozen) * pow4(b[i] / capacity[1])});
         c[i] += flow;
         b[i] -= flow;
-        double drain = min(max(0., c[i] - .85 * capacity[2]), t * 3e-8);
+        double drain =
+            min(max(0., c[i] - .85 * capacity[2]), t * .03 * lowK[i]);
         c[i] -= drain;
         deep += drain;
         double evap = min(a[i], t * 1e-8);
@@ -281,8 +302,8 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
         double u = max(0., b[i] - .85 * capacity[1]),
                v = max(0., b[j] - .85 * capacity[1]);
         double gradient = clamp((z[i] - z[j] + (u - v) / .15) / dx, -1., 1.);
-        double q = 1e-5 * (1 - .99 * frozen) * t / dx * gradient *
-                   (gradient > 0 ? u : v) / .15;
+        double q = min(midK[i], midK[j]) * (1 - .99 * frozen) * t / dx *
+                   gradient * (gradient > 0 ? u : v) / .15;
         change[i] -= q;
         change[j] += q;
       };
@@ -300,41 +321,31 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
           b[i] = capacity[1];
         }
       }
-      // Two nominal 6-inch lines. Supply-limited collection at 24 in.
-      double total = 0;
+      // Flush sheep grate. Perimeter-weir flow at low heads, orifice at depth.
+      const double head =
+          max(0., min(water[sheep],
+                      z[sheep] + water[sheep] - z[outlet] - water[outlet]));
+      const double qIn = min(1.6 * 4 * .1524 * head * sqrt(head),
+                             .6 * .5 * .1524 * .1524 * sqrt(19.62 * head));
+      const double pipeQ =
+          M_PI * .1524 * .1524 / 4 * pow(.1524 / 4, 2. / 3) *
+          sqrt(head > 0 ? max(0., z[sheep] + head - z[outlet] - water[outlet]) /
+                              24.66
+                        : 0.) /
+          .024;
+      double total = min(water[sheep], min(qIn, pipeQ) * t / area);
+      water[sheep] -= total;
       for (int i : drains) {
-        double q =
-            max(0., b[i] - .85 * capacity[1]) * (1 - .99 * frozen) * t / 21600;
+        double q = min(max(0., b[i] - .85 * capacity[1]),
+                       midK[i] * t * (1 - .99 * frozen) *
+                           max(0., b[i] / capacity[1] - .85) / .15);
         b[i] -= q;
         total += q;
       }
       water[outlet] += total;
       piped += total;
 #ifdef __wasm__
-      // Perforated tiles intercept mobile water above their invert, sharing
-      // one full-flow capacity per line. Depth in feet, diameter in inches.
-      for (int j = 0; j < 4; ++j) {
-        auto &p = plans[j];
-        if (lines[j].empty())
-          continue;
-        const double d = p.diameter * .0254;
-        const double limit = M_PI * d * d / 4 * pow(d / 4, 2. / 3) *
-                             sqrt(p.slope) / nPipe * t / area;
-        const double mid = clamp((p.depth - .5) / 1.5, 0., 1.);
-        const double low = clamp((p.depth - 2.) / 2., 0., 1.);
-        const double rate = (1 - .99 * frozen) * t / 21600;
-        double supply = 0;
-        for (int i : lines[j])
-          supply += mid * max(0., b[i] - .85 * capacity[1]) +
-                    low * max(0., c[i] - .85 * capacity[2]);
-        double fraction = min(rate, limit / max(supply, 1e-15));
-        for (int i : lines[j]) {
-          b[i] -= fraction * mid * max(0., b[i] - .85 * capacity[1]);
-          c[i] -= fraction * low * max(0., c[i] - .85 * capacity[2]);
-        }
-        water[int(p.outlet)] += supply * fraction;
-        p.flow += supply * fraction * area;
-      }
+      stored = collect(water.data(), a.data(), b.data(), c.data(), frozen);
 #endif
       route_orchard(frozen);
       route_pool();

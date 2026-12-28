@@ -191,6 +191,27 @@ def publish():
                 raise ValueError(
                     f"Weather or liquid budget mismatch in {key}, hour {hour}"
                 )
+        # Same hourly diagnostics as the live worker, before display quantization.
+        raw = np.load(OUT / f"{key}.npy", mmap_mode="r")[:, 0].reshape(73, -1)
+        ne = raw[:, data["plans"]["ne"]].astype(float)
+        north = raw[:, data["plans"]["ditch"]].astype(float)
+        factor = 0.6096**2 * 264.172052
+        for row, v, u in zip(budget, ne, north):
+            row.extend(
+                [0] * 4
+                + [
+                    v.sum() * factor,
+                    v.max() / 0.0254,
+                    u.sum() * factor,
+                    u.max() / 0.0254,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                ]
+            )
         data["cases"][k]["runs"].append(
             {"b": budget, "frames": frames(key, f"run-0-{t}-60")}
         )
@@ -202,7 +223,13 @@ def publish():
     text = (
         Path("viewer.html")
         .read_text()
-        .replace("/* WORKER */", Path("drain_worker.js").read_text())
+        .replace("/* GEOMETRY */", Path("collectors.js").read_text())
+        .replace(
+            "/* WORKER */",
+            Path("collectors.js").read_text()
+            + "\n"
+            + Path("drain_worker.js").read_text(),
+        )
         .replace(
             "null; // MODEL_DATA",
             json.dumps(data, separators=(",", ":"), allow_nan=False) + ";",
