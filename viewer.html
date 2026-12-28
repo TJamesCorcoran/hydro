@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Liberty Farm · Water & terrain</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f2f4ef;
+      color: #142f30;
+      font:
+        14px/1.4 system-ui,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      max-width: 1340px;
+      margin: auto;
+      padding: 18px 24px;
+    }
+    header,
+    .flex,
+    .row,
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    .row {
+      justify-content: space-between;
+    }
+    h1 {
+      font: normal 30px Georgia;
+      margin: 2px 0 12px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 0 0 6px;
+    }
+    small,
+    .muted {
+      color: #526965;
+      font-size: 12px;
+    }
+    .tag,
+    small {
+      letter-spacing: 0.09em;
+      font-weight: 650;
+      text-transform: uppercase;
+    }
+    .tag {
+      font-size: 11px;
+      color: #237364;
+    }
+    button,
+    select {
+      cursor: pointer;
+      background: white;
+      color: inherit;
+      font: inherit;
+      border: 1px solid #cbd6cf;
+      border-radius: 6px;
+      padding: 7px 10px;
+    }
+    button:hover,
+    select:hover {
+      border-color: #1e7368;
+    }
+    button.active,
+    #play {
+      background: #135a52;
+      color: #fff;
+    }
+    input {
+      accent-color: #135a52;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid #dbe2db;
+      border-radius: 12px;
+      padding: 15px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .sidebar {
+      display: grid;
+      align-content: start;
+      gap: 12px;
+    }
+    .tools {
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    #map {
+      width: 100%;
+      height: clamp(480px, 63vh, 780px);
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+      border-radius: 8px;
+      background: #1e3840;
+    }
+    .ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #536965;
+    }
+    #time {
+      flex: 1;
+      min-width: 120px;
+    }
+    #clock {
+      font-size: 18px;
+      min-width: 64px;
+    }
+    #legend,
+    #probe {
+      font-size: 12px;
+      margin-top: 7px;
+      min-height: 19px;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    strong {
+      font-size: 23px;
+      font-weight: 600;
+    }
+    .plot {
+      display: block;
+      width: 100%;
+      height: 118px;
+    }
+    .plot#graph {
+      cursor: pointer;
+    }
+    .bar {
+      height: 10px;
+      width: 115px;
+      display: inline-block;
+      border-radius: 5px;
+      margin: 0 7px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th,
+    td {
+      text-align: right;
+      padding: 4px 3px;
+      border-bottom: 1px solid #e4ebe6;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    th {
+      font-size: 11px;
+      color: #536965;
+    }
+    tr.chosen {
+      background: #d8eee6;
+    }
+    tr[data-k] {
+      cursor: pointer;
+    }
+    p {
+      margin: 6px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .warn {
+      border-left: 3px solid #f2b043;
+      padding-left: 10px;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .key {
+      font-size: 12px;
+      padding: 6px 0;
+    }
+    #err {
+      background: #ffe6df;
+      color: #882b20;
+    }
+    #err:empty {
+      display: none;
+    }
+    @media (max-width: 900px) {
+      main {
+        padding: 10px;
+      }
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      #map {
+        height: 55vh;
+      }
+      h1 {
+        font-size: 25px;
+      }
+      .panel {
+        padding: 11px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <div class="tag">
+          Liberty Farm &nbsp; / &nbsp; Weare, NH &nbsp; / &nbsp; 2019 LiDAR
+        </div>
+        <h1>Water across the front parcels</h1>
+      </div>
+      <div class="muted">
+        17.24 acres · 2 ft grid · Screening model<br />Open south trench / Drain
+        2
+      </div>
+    </header>
+    <div id="err" role="alert"></div>
+    <div class="panel">
+      <div class="row">
+        <div class="flex"><b>Cut limit</b><span id="limits"></span></div>
+        <select id="storm" aria-label="Weather">
+          <option value="0">Wet ground · 1″ rain</option>
+          <option value="1">Spring thaw · 1″ rain + 1″ snow water</option>
+        </select>
+      </div>
+      <div class="flex" style="margin-top: 10px">
+        <button id="play">▶ Play</button><output id="clock"></output
+        ><input
+          type="range"
+          id="time"
+          min="0"
+          max="72"
+          value="12"
+          aria-label="Elapsed hours"
+        /><span id="weather"></span>
+      </div>
+      <div class="muted" style="text-align: center">
+        72-hour window · Rain stops at hour 6 · Select a time on the chart or
+        scrub the slider
+      </div>
+    </div>
+    <div class="layout">
+      <section>
+        <div class="panel">
+          <div class="tools">
+            <select id="layer" aria-label="Map layer">
+              <option value="water">Surface water</option>
+              <option value="spill">Static pool at spill</option>
+              <option value="terrain">Terrain elevation</option>
+              <option value="soil">Soil saturation</option>
+              <option value="flow">Subsurface flow</option>
+              <option value="ice">Frozen soil index</option>
+              <option value="snow">Snow water equivalent</option>
+            </select>
+            <select id="depth" aria-label="Soil depth" hidden>
+              <option>0–6 in</option>
+              <option>6–24 in</option>
+              <option>24–48 in</option>
+            </select>
+            <select id="view" aria-label="Extent">
+              <option value="inlet">Drain 2</option>
+              <option value="basin">Basin</option>
+              <option value="farm">Front parcels</option>
+              <option value="pond">Tile pond</option>
+            </select>
+            <div>
+              <button id="minus" aria-label="Zoom out">−</button>
+              <button id="plus" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+          <canvas
+            id="map"
+            aria-label="Elevation and simulated water map"
+          ></canvas>
+          <div id="legend"></div>
+          <div id="probe">
+            Move across the map to inspect a cell. Drag to pan.
+          </div>
+          <div class="key">
+            <label><input type="checkbox" checked id="lines" /> Drains</label>
+            &nbsp;
+            <label
+              ><input type="checkbox" checked id="planned" /> Proposals</label
+            >
+            &nbsp;
+            <label
+              ><input type="checkbox" checked id="bounds" /> Parcel & basin
+              outlines</label
+            >
+          </div>
+          <div class="muted">
+            Gold line · south route &nbsp; / &nbsp; turquoise · tiles &nbsp; /
+            &nbsp; dashed pink · proposals &nbsp; / &nbsp; white dashes · mapped
+            basin. North up. Context extends beyond the parcels.
+          </div>
+        </div>
+        <details class="panel" style="margin-top: 12px">
+          <summary>Model assumptions and limitations</summary>
+          <p>
+            One inch of rain in six hours. The spring case adds a uniform inch
+            of snow water melted over 24 hours and a prescribed 36-hour thaw.
+            Freeze and snow are inputs, not measured conditions. Time zero
+            starts with wet soil and no standing water.
+          </p>
+          <p>
+            This field model uses three soil reservoirs, lateral flow above
+            till, a surface grid and a level-pool outlet. It is independent of
+            the synthetic ATS test. Parcel lines do not block water. The outer
+            grid boundary drains freely. No water enters from outside.
+          </p>
+          <p>
+            The 3 ft wide test trench aims at a straight grade, capped by the
+            chosen maximum cut. The tiles transfer shallow soil water to the
+            mapped pond. Actual bed, pipe grades, pond bottom and groundwater
+            are unsurveyed. Flow rates and timing are illustrative.
+          </p>
+          <p>
+            Static capacity uses connected terrain below spill. The storm chart
+            uses a fixed historical inlet footprint for all scenarios. These
+            volumes can differ. The 2019 surface may already contain older
+            drainage work. Hourly totals cover the full rectangular mesh
+            including the buffer. One inch over the two parcels alone is about
+            468,000 gallons, including 119,000 gallons in the mapped basin. The
+            adjacent tile pond is a separate feature.
+          </p>
+        </details>
+      </section>
+      <section class="sidebar">
+        <div class="panel">
+          <div class="row">
+            <h2>Seasonal pond</h2>
+            <small id="case"></small>
+          </div>
+          <div class="kpis">
+            <div>
+              <div class="muted">In historical pool footprint</div>
+              <strong id="volume"></strong>
+            </div>
+            <div>
+              <div class="muted">Drain 2 · preceding hour</div>
+              <strong id="flow"></strong>
+            </div>
+          </div>
+          <canvas id="graph" class="plot"></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Stored gallons</span
+            ><span style="color: #ad5c20">● Trench gal/h</span
+            ><span>0–72 hours</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Capacity before overflow</h2>
+          <div class="muted">
+            Static terrain analysis · click a row to compare
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Limit</th>
+                <th>Spill ft</th>
+                <th>Area ft²</th>
+                <th>Max in</th>
+                <th>Gallons</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="hint" class="warn"></div>
+        </div>
+        <div class="panel">
+          <h2>Drain 2 · north to south</h2>
+          <canvas class="plot" id="profile"></canvas>
+          <div class="row muted">
+            <span>2019 ground · ft NAVD88</span
+            ><span style="color: #1179a1">Target bed with cut limit</span>
+          </div>
+          <div class="warn">
+            Check 160–170 ft from the inlet first. At a 3 ft limit, moving the
+            route 5 ft either way changes the modeled pool from about 80 to
+            24,430 gallons. Survey before digging.
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Water balance · full grid</h2>
+          <div class="muted">Includes the surrounding terrain · US gallons</div>
+          <table id="budget"></table>
+          <div id="pipes" class="muted"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const M = null; // MODEL_DATA
+    const $ = (id) => document.getElementById(id),
+      W = M.w,
+      H = M.h,
+      N = W * H,
+      fmt = (x) => Math.round(x).toLocaleString("en-US");
+    let k = 3,
+      t = 12,
+      s = 0,
+      zoom = 1,
+      cx,
+      cy,
+      extent,
+      token = 0,
+      anim,
+      dem,
+      frame,
+      staticDepth,
+      scale,
+      mx,
+      my;
+    const raster = document.createElement("canvas");
+    raster.width = W;
+    raster.height = H;
+    const rc = raster.getContext("2d"),
+      im = rc.createImageData(W, H);
+    const cases = M.capacity.map((r) => r[0]),
+      cache = new Map();
+    function error(e) {
+      $("err").textContent = "Unable to display the model. " + e;
+      stop();
+    }
+    window.onunhandledrejection = (e) => error(e.reason);
+    window.onerror = error;
+    async function unpack(str, kind = Uint8Array) {
+      const raw = Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+      return new kind(
+        await new Response(
+          new Blob([raw])
+            .stream()
+            .pipeThrough(new DecompressionStream("deflate")),
+        ).arrayBuffer(),
+      );
+    }
+    function setup(id) {
+      const a = $(id),
+        w = a.clientWidth,
+        h = a.clientHeight,
+        d = window.devicePixelRatio || 1;
+      a.width = w * d;
+      a.height = h * d;
+      let p = a.getContext("2d");
+      p.scale(d, d);
+      return [p, w, h];
+    }
+    function setView() {
+      [cx, cy, extent] = {
+        inlet: [227, 441, 230],
+        farm: [W / 2, H / 2, 745],
+        pond: [303, 202, 245],
+        basin: [218, 417, 420],
+      }[$("view").value];
+      zoom = 1;
+    }
+    function water(i) {
+      return (frame[i] / 32) ** 2;
+    }
+    function soil(i, l) {
+      return (
+        frame[
+          N +
+            (l * N) / 4 +
+            Math.floor(i / W / 2) * (W / 2) +
+            Math.floor((i % W) / 2)
+        ] / 100
+      );
+    }
+    function z(i) {
+      return 700 + dem[i] / 100;
+    }
+    const clamp = (x) => Math.max(0, Math.min(1, x));
+    function gradient(i) {
+      const head = (j) =>
+        0.3048 * z(j) + (Math.max(0, soil(j, 1) - 0.85) * 0.4572 * 0.41) / 0.15;
+      return [head(i - 2) - head(i + 2), head(i - W * 2) - head(i + W * 2)];
+    }
+    function color() {
+      const l = $("layer").value,
+        dep = $("depth").selectedIndex,
+        a = im.data;
+      const snow = s * Math.max(0, 1 - t / 24),
+        ice = s * Math.max(0, 1 - t / 36);
+      for (let i = 0; i < N; i++) {
+        let e = z(i),
+          u = clamp((e - 783) / 34),
+          v = Math.max(
+            -46,
+            Math.min(
+              46,
+              (dem[i + 1] - dem[i - 1] + dem[i + W] - dem[i - W] || 0) * 0.24,
+            ),
+          );
+        let r = 92 + u * 135 + v,
+          g = 122 + u * 90 + v,
+          b = 97 + u * 73 + v;
+        const d = l === "spill" ? staticDepth[i] / 10 : water(i);
+        if ((l === "spill" || l === "water") && d > 0.025) {
+          let q = clamp(Math.sqrt(d / 12));
+          r = 89 - 83 * q;
+          g = 218 - 146 * q;
+          b = 245 - 106 * q;
+        } else if (l === "soil" || l === "flow") {
+          let q = clamp((soil(i, l === "flow" ? 1 : dep) - 0.78) / 0.22);
+          r = 228 - q * 204 + v * 0.6;
+          g = 187 - q * 70 + v * 0.6;
+          b = 117 + q * 41 + v * 0.6;
+        } else if (l === "snow" || l === "ice") {
+          const q = l === "snow" ? snow : ice;
+          r = r * (1 - q) + q * (l === "snow" ? 230 : 124);
+          g = g * (1 - q) + 210 * q;
+          b = b * (1 - q) + 245 * q;
+        } else if (
+          l === "terrain" &&
+          i > W &&
+          (Math.floor(e / 2) !== Math.floor(z(i - W) / 2) ||
+            Math.floor(e / 2) !== Math.floor(z(i - 1) / 2))
+        ) {
+          r *= 0.78;
+          g *= 0.78;
+          b *= 0.78;
+        }
+        a[4 * i] = r;
+        a[4 * i + 1] = g;
+        a[4 * i + 2] = b;
+        a[4 * i + 3] = 255;
+      }
+      rc.putImageData(im, 0, 0);
+      const bar = (a, b) =>
+        '<i class="bar" style="background:linear-gradient(90deg,' +
+        a +
+        "," +
+        b +
+        ')"></i>';
+      $("legend").innerHTML = {
+        terrain:
+          "≤783" +
+          bar("#5c7a61", "#e3d4aa") +
+          "≥817 ft NAVD88 · 2 ft contour shading",
+        soil:
+          "78%" +
+          bar("#e4bb75", "#18759e") +
+          "100% pore saturation · 4 ft display",
+        flow: "Arrows · modeled lateral flow in the 6–24″ layer over saturation",
+        snow:
+          "Prescribed snow water · " +
+          snow.toFixed(2) +
+          " in across the domain",
+        ice:
+          "Prescribed frozen index · " +
+          Math.round(ice * 100) +
+          "% across the domain",
+        water: "0.03″" + bar("#59daf5", "#06488b") + "12″+ water depth",
+        spill:
+          "0.03″" +
+          bar("#59daf5", "#06488b") +
+          "12″+ at spill · independent of time",
+      }[l];
+    }
+    function draw() {
+      if (!dem) return;
+      const [p, w, h] = setup("map");
+      scale = zoom * Math.min(h / extent, w / (extent * 0.79));
+      mx = w / 2 - cx * scale;
+      my = h / 2 - cy * scale;
+      const X = (x) => mx + x * scale,
+        Y = (y) => my + y * scale;
+      p.drawImage(raster, X(-0.5), Y(-0.5), W * scale, H * scale);
+      function path(arr, col, width, dash = []) {
+        p.beginPath();
+        for (let [x, y] of arr) p.lineTo(X(x), Y(y));
+        p.strokeStyle = col;
+        p.lineWidth = width;
+        p.setLineDash(dash);
+        p.stroke();
+        p.setLineDash([]);
+      }
+      if ($("bounds").checked) {
+        M.front.forEach((a) => path(a, "#19352e", 2));
+        path(M.basin, "#fff", 1.7, [6, 4]);
+        path(M.pond, "#124772", 2);
+      }
+      if ($("layer").value === "flow") {
+        const hop = Math.max(4, Math.round(25 / scale));
+        for (let y = 2; y < H - 2; y += hop)
+          for (let x = 2; x < W - 2; x += hop) {
+            const i = y * W + x,
+              [a, b] = gradient(i),
+              mag = Math.hypot(a, b);
+            if (mag < 0.001 || soil(i, 1) <= 0.85 || (s && t === 0)) continue;
+            p.save();
+            p.translate(X(x), Y(y));
+            p.rotate(Math.atan2(b, a));
+            p.strokeStyle = "#fff";
+            p.lineWidth = 1.3;
+            p.beginPath();
+            p.moveTo(-6, 0);
+            p.lineTo(6, 0);
+            p.lineTo(2, -3);
+            p.moveTo(6, 0);
+            p.lineTo(2, 3);
+            p.stroke();
+            p.restore();
+          }
+      }
+      if ($("lines").checked)
+        M.drains.forEach((a, i) => {
+          if (i >= 3 && !$("planned").checked) return;
+          const dash = i >= 3 ? [6, 5] : i === 0 && !k ? [3, 5] : [];
+          path(a, "#17363799", 4, dash);
+          path(
+            a,
+            i === 0 ? "#ffcd50" : i < 3 ? "#65f5ef" : "#ffbfdc",
+            1.9,
+            dash,
+          );
+        });
+      function label(x, y, text, off = 8) {
+        p.font = "600 12px system-ui";
+        let tw = p.measureText(text).width + 14,
+          px = X(x),
+          py = Y(y),
+          start = off < 0 ? px - tw - 8 : px + off;
+        if (px < 0 || px > w || py < 0 || py > h) return;
+        start = Math.min(w - tw - 4, Math.max(4, start));
+        p.fillStyle = "#103333e6";
+        p.fillRect(start, py - 11, tw, 22);
+        p.fillStyle = "white";
+        p.fillText(text, start + 7, py + 4);
+        p.beginPath();
+        p.arc(px, py, 3, 0, 7);
+        p.fill();
+      }
+      label(206, 404, "Seasonal pool", -1);
+      label(245, 475, "Check 160–170 ft");
+      label(264, 515, "Outlet");
+      label(342, 268, "Tile pond");
+      p.fillStyle = "#142f30de";
+      p.fillRect(12, h - 38, 118, 28);
+      p.fillStyle = "white";
+      p.font = "12px system-ui";
+      let feet =
+        [1, 2, 5, 10, 20, 50, 100, 200, 500]
+          .filter((v) => (v * scale) / 2 < 65)
+          .pop() || 1;
+      p.fillRect(20, h - 25, (feet * scale) / 2, 2);
+      p.fillText(feet + " ft", 89, h - 20);
+      p.fillText("↑ N", w - 34, 23);
+    }
+    function plot(id, series, bottom, top, mark) {
+      const [p, w, h] = setup(id),
+        a = 12,
+        b = h - 18,
+        L = 42,
+        R = w - 42,
+        x = (i) => L + (i * (R - L)) / (series[0][0].length - 1);
+      p.font = "11px system-ui";
+      p.fillStyle = "#536965";
+      p.strokeStyle = "#dee6e1";
+      for (let v of [a, (a + b) / 2, b]) {
+        p.beginPath();
+        p.moveTo(L, v);
+        p.lineTo(R, v);
+        p.stroke();
+      }
+      const profile = id === "profile",
+        end = profile ? M.length : 72;
+      p.fillStyle = profile ? "#ffefc5" : "#d7eeff";
+      p.fillRect(
+        L + ((R - L) * (profile ? 160 : 0)) / end,
+        a,
+        ((R - L) * (profile ? 10 : 6)) / end,
+        b - a,
+      );
+      for (const [i, [ys, c]] of series.entries()) {
+        let hi = top || Math.max(...ys, 1);
+        p.fillStyle = c;
+        p.strokeStyle = c;
+        p.textAlign = i ? "left" : "right";
+        if (!profile || !i) {
+          p.fillText(fmt(hi), i ? R + 4 : L - 4, a + 3);
+          p.fillText(bottom, i ? R + 4 : L - 4, b);
+        }
+        p.lineWidth = 2;
+        p.beginPath();
+        ys.forEach((v, j) =>
+          p.lineTo(x(j), b - ((v - bottom) / (hi - bottom)) * (b - a)),
+        );
+        p.stroke();
+      }
+      p.fillStyle = "#526965";
+      p.textAlign = "center";
+      for (let i of profile ? [0, 80, 165, 265] : [0, 12, 24, 36, 48, 60, 72])
+        p.fillText(i + (profile ? " ft" : "h"), L + ((R - L) * i) / end, h - 2);
+      if (!profile) {
+        p.fillRect(x(mark) - 0.5, a, 1, b - a);
+      }
+    }
+    function update() {
+      const b = M.cases[k].runs[s].b,
+        r = b[t],
+        m = M.capacity[cases.indexOf(k)];
+      $("volume").textContent = fmt(r[10]) + " gal";
+      $("flow").textContent = fmt(r[7]) + " gal/h";
+      $("clock").textContent = "Hr " + t;
+      $("time").value = t;
+      $("weather").textContent =
+        (t < 6 ? "Rain" : "Rain ended") + (s && t < 24 ? " + melt" : "");
+      $("case").textContent = k ? k + " ft cap" : "No cut";
+      document
+        .querySelectorAll("[data-k]")
+        .forEach((e) =>
+          e.classList.toggle(
+            e.tagName === "TR" ? "chosen" : "active",
+            +e.dataset.k === k,
+          ),
+        );
+      $("hint").textContent = [
+        "The old ground impounds water at the north end.",
+        "",
+        "A 2 ft cut adds storage without lowering the spill.",
+        "The remaining sill controls how much water can escape.",
+        "Nearly all of the connected pool is released at this grade.",
+        "The same grade needs only " +
+          m[6].toFixed(2) +
+          " ft of cut at most. No extra storage benefit.",
+      ][k];
+      plot(
+        "graph",
+        [
+          [b.map((v) => v[10]), "#136c98"],
+          [b.map((v) => v[7]), "#ad5c20"],
+        ],
+        0,
+        0,
+        t,
+      );
+      const g = M.profile;
+      plot(
+        "profile",
+        [
+          [g, "#765c39"],
+          [
+            g.map((v, i) =>
+              Math.min(
+                v,
+                Math.max(
+                  v - k,
+                  g[0] + ((g.at(-1) - g[0]) * i) / (g.length - 1),
+                ),
+              ),
+            ),
+            "#1179a1",
+          ],
+        ],
+        805,
+        811,
+      );
+      const melt =
+        s * W * H * 4 * 0.3048 ** 2 * 0.0254 * 264.172052 * Math.min(1, t / 24);
+      $("budget").innerHTML = [
+        "Rain",
+        "Snowmelt",
+        "Standing & moving water",
+        "Change in soil water",
+        "Evaporation",
+        "Flow off grid",
+        "Deep drainage",
+        "Balance error",
+      ]
+        .map(
+          (name, i) =>
+            "<tr><td>" +
+            name +
+            "</td><td>" +
+            (i === 7
+              ? r[9].toFixed(3)
+              : fmt([r[1], melt, r[2], r[3], r[4], r[5], r[6]][i])) +
+            "</td></tr>",
+        )
+        .join("");
+      $("pipes").textContent =
+        "Internal transfers this hour · tiles " +
+        fmt(r[8]) +
+        " gal · trench " +
+        fmt(r[7]) +
+        " gal";
+      $("depth").hidden = $("layer").value !== "soil";
+    }
+    async function render() {
+      let id = ++token;
+      const c = M.cases[k],
+        run = c.runs[s];
+      if (!cache.has(k))
+        cache.set(
+          k,
+          Promise.all([
+            unpack(c.dem, Uint16Array),
+            unpack(c.depth, Uint16Array),
+          ]),
+        );
+      const [bands, f, base] = await Promise.all([
+        cache.get(k),
+        unpack(run.frames[t]),
+        k ? unpack(M.cases[0].runs[s].frames[t]) : null,
+      ]);
+      if (base) for (let i = 0; i < f.length; i++) f[i] ^= base[i];
+      if (id !== token) return;
+      [dem, staticDepth] = bands;
+      frame = f;
+      if (frame.length !== N * 1.75) throw Error("Frame size mismatch");
+      update();
+      color();
+      draw();
+      $("map").dataset.frame = [k, s, t].join("-");
+    }
+    function stop() {
+      clearInterval(anim);
+      anim = null;
+      $("play").textContent = "▶ Play";
+    }
+    function seek(n) {
+      t = Math.min(72, Math.max(0, n));
+      render();
+    }
+    $("play").onclick = () => {
+      if (anim) return stop();
+      if (t === 72) seek(0);
+      $("play").textContent = "❚❚ Pause";
+      anim = setInterval(() => (t === 72 ? stop() : seek(t + 1)), 240);
+    };
+    $("time").oninput = (e) => {
+      stop();
+      seek(+e.target.value);
+    };
+    $("graph").onclick = (e) => {
+      stop();
+      seek(Math.round((72 * (e.offsetX - 42)) / ($("graph").clientWidth - 84)));
+    };
+    $("limits").innerHTML = cases
+      .map(
+        (v) =>
+          '<button data-k="' +
+          v +
+          '">' +
+          (v ? v + " ft" : "No cut") +
+          "</button>",
+      )
+      .join(" ");
+    $("rows").innerHTML = M.capacity
+      .map(
+        ([v, level, area, d, g]) =>
+          '<tr data-k="' +
+          v +
+          '"><td>' +
+          (v ? v + " ft" : "None") +
+          "</td><td>" +
+          level.toFixed(2) +
+          "</td><td>" +
+          fmt(area) +
+          "</td><td>" +
+          (d * 12).toFixed(1) +
+          "</td><td>" +
+          fmt(g) +
+          "</td></tr>",
+      )
+      .join("");
+    document.querySelectorAll("[data-k]").forEach(
+      (e) =>
+        (e.onclick = () => {
+          k = +e.dataset.k;
+          render();
+        }),
+    );
+    $("storm").onchange = (e) => {
+      s = +e.target.value;
+      render();
+    };
+    for (const name of ["layer", "depth"]) $(name).onchange = render;
+    for (const name of ["lines", "planned", "bounds"]) $(name).onchange = draw;
+    $("view").onchange = () => {
+      setView();
+      draw();
+    };
+    $("plus").onclick = () => {
+      zoom = Math.min(8, zoom * 1.4);
+      draw();
+    };
+    $("minus").onclick = () => {
+      zoom = Math.max(0.6, zoom / 1.4);
+      draw();
+    };
+    let drag = null;
+    $("map").onpointerdown = (e) => {
+      drag = [e.offsetX, e.offsetY, cx, cy];
+      $("map").setPointerCapture(e.pointerId);
+    };
+    $("map").onpointerup = $("map").onpointercancel = () => (drag = null);
+    $("map").onpointermove = (e) => {
+      if (!dem) return;
+      if (drag) {
+        cx = drag[2] - (e.offsetX - drag[0]) / scale;
+        cy = drag[3] - (e.offsetY - drag[1]) / scale;
+        draw();
+      }
+      const x = Math.round((e.offsetX - mx) / scale),
+        y = Math.round((e.offsetY - my) / scale),
+        i = y * W + x;
+      $("probe").textContent =
+        x < 0 || x >= W || y < 0 || y >= H
+          ? "Outside model"
+          : "Ground " +
+            z(i).toFixed(2) +
+            " ft · Water " +
+            water(i).toFixed(2) +
+            "″ · At spill " +
+            (staticDepth[i] / 10).toFixed(1) +
+            "″ · Soil " +
+            [0, 1, 2]
+              .map((l) => Math.round(100 * soil(i, l)) + "%")
+              .join(" / ");
+    };
+    window.onresize = () => {
+      if (dem) {
+        update();
+        draw();
+      }
+    };
+    setView();
+    render();
+  </script>
+</html>

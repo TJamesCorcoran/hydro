@@ -12,6 +12,7 @@ def geom(n):
         p
         for p in et.parse("farm.kml").findall(".//{*}Placemark")
         if p.findtext("{*}name") == n
+        or (n == "drain 2" and p.findtext("{*}name") == "drain (South - open)")
     )
     return (sh.LineString if n.startswith("drain ") else sh.Polygon)(
         [
