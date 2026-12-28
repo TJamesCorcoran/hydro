@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/_CODEX/runtime"
+export PROOT_NO_SECCOMP=1
+exec "$(command -v proot || echo tools/usr/bin/proot)" -r "$PWD/root" -b /proc -b /sys -b /dev -b "$PWD:/project" -w /project /usr/bin/env -i HOME=/home/amanzi_user USER=amanzi_user OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PATH=/home/amanzi_user/install/bin:/usr/local/bin:/usr/bin:/bin LD_LIBRARY_PATH=/home/amanzi_user/install/tpls/lib:/home/amanzi_user/install/tpls/SEACAS/lib:/home/amanzi_user/install/lib:/usr/local/lib:/usr/lib "$@"
