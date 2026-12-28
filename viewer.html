@@ -780,7 +780,7 @@
         $("progress").textContent =
           "Computing locally · " +
           hour +
-          " / 72 hours · The timeline expands as results arrive.";
+          " / 72 hours · Playback waits for new results as needed.";
         render();
       };
       task.postMessage({
@@ -1312,9 +1312,7 @@
           ]),
         );
       if (custom && !custom.frames.length) return;
-      const available = custom ? custom.frames.length - 1 : 72;
-      $("time").max = available;
-      const hour = Math.min(t, available);
+      const hour = Math.min(t, lastHour());
       const [bands, f, base] = custom
         ? [await cache.get(k), custom.frames[hour], null]
         : await Promise.all([
@@ -1353,18 +1351,22 @@
       anim = null;
       $("play").textContent = "▶ Play";
     }
+    function lastHour() {
+      return custom ? Math.max(0, custom.frames.length - 1) : 72;
+    }
     function seek(n) {
-      t = Math.min(+$("time").max, Math.max(0, n));
+      t = Math.min(lastHour(), Math.max(0, n));
       render();
     }
     $("play").onclick = () => {
       if (anim) return stop();
-      if (t >= +$("time").max) seek(0);
+      const current = Math.min(+$("time").value, lastHour());
+      seek(current === 72 ? 0 : current);
       $("play").textContent = "❚❚ Pause";
-      anim = setInterval(
-        () => (t >= +$("time").max ? stop() : seek(t + 1)),
-        240,
-      );
+      anim = setInterval(() => {
+        if (t === 72) stop();
+        else if (t < lastHour()) seek(t + 1);
+      }, 240);
     };
     $("time").oninput = (e) => {
       stop();

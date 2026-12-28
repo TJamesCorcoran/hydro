@@ -51,6 +51,13 @@ with sync_playwright() as pw:
     page.check("#opt4")
     page.wait_for_selector('[data-frame="3-0-0"]')
     assert "Connector included" in page.inner_text("#advice")
+    page.wait_for_selector('[data-frame="3-0-2"]')
+    assert page.get_attribute("#time", "max") == "72"
+    page.click("#play")
+    page.wait_for_function("Number(document.querySelector('#time').value) >= 4")
+    assert "Pause" in page.inner_text("#play")
+    page.click("#play")
+
     page.click('#rows [data-k="0"]')
     page.wait_for_selector('[data-frame="0-0-0"]')
     assert "29,933" in page.inner_text("#rows")
@@ -72,7 +79,8 @@ with sync_playwright() as pw:
         timeout=420000,
     )
     assert not page.inner_text("#err"), page.inner_text("#err")
-    assert page.input_value("#time") == "12"
+    page.evaluate("seek(12)")
+    page.wait_for_selector('[data-frame="3-0-12"]')
     assert page.get_attribute("#time", "max") == "72"
     assert page.evaluate("custom.b.every(r=>Math.abs(r[9])<0.1)")
     assert page.evaluate("[14,15,16,17].every(i=>custom.b.some(r=>r[i]>0))")
