@@ -229,8 +229,8 @@ def static():
         writer = csv.writer(out)
         writer.writerow(["from_ft", "to_ft", "spill_ft", "capacity_gal", "extra_yd3"])
         base = excavate(3)
-        for lo, hi in [(i, i + 10) for i in range(0, 260, 10)] + [
-            (260, 265),
+        end = int(np.ceil(station[-1]))
+        for lo, hi in [(i, min(i + 10, end)) for i in range(0, end, 10)] + [
             (140, 180),
             (120, 180),
             (100, 180),

@@ -52,18 +52,14 @@
     header {
       margin-bottom: 12px;
     }
-    small,
     .muted {
       color: #526965;
       font-size: 12px;
     }
-    .tag,
-    small {
+    .tag {
       letter-spacing: 0.09em;
       font-weight: 650;
       text-transform: uppercase;
-    }
-    .tag {
       font-size: 11px;
       color: #237364;
     }
@@ -292,14 +288,15 @@
         >
       </div>
       <div class="muted">
-        17.24 acres · 2 ft grid · Screening model<br />Open south trench / Drain
-        2
+        17.24 acres · 2 ft grid · Screening model<br />Center forest trench
       </div>
     </header>
     <div id="err" role="alert"></div>
     <div class="panel">
       <div class="row">
-        <div class="flex"><b>Cut limit</b><span id="limits"></span></div>
+        <div class="flex">
+          <b>central forest trench depth</b><span id="limits"></span>
+        </div>
         <div class="flex">
           <label for="storm"><b>scenario:</b></label
           ><select id="storm" aria-label="Weather">
@@ -448,17 +445,14 @@
       </section>
       <section class="sidebar">
         <div class="panel">
-          <div class="row">
-            <h2>Seasonal pond</h2>
-            <small id="case"></small>
-          </div>
+          <h2>Seasonal pond</h2>
           <div class="kpis">
             <div>
               <div class="muted">In historical pool footprint</div>
               <strong id="volume"></strong>
             </div>
             <div>
-              <div class="muted">Drain 2 · preceding hour</div>
+              <div class="muted">Center forest trench · preceding hour</div>
               <strong id="flow"></strong>
             </div>
           </div>
@@ -480,7 +474,7 @@
                 <th>Limit</th>
                 <th>Spill ft</th>
                 <th>Area ft²</th>
-                <th>Max in</th>
+                <th>Max Depth (in)</th>
                 <th>Gallons</th>
               </tr>
             </thead>
@@ -489,18 +483,17 @@
           <div id="hint" class="warn"></div>
         </div>
         <div class="panel">
-          <h2>Drain 2 · north to south</h2>
+          <h2>Center forest trench · north to south</h2>
           <canvas class="plot" id="profile"></canvas>
           <div class="row muted">
             <span>2019 ground · ft NAVD88</span
-            ><span style="color: #1179a1">Target bed with cut limit</span>
+            ><span style="color: #1179a1">Target bed at selected depth</span>
           </div>
           <div class="warn">
-            The highlighted stretch is 160–170 ft along Drain 2 from its
-            northern inlet. The model suggests a high spot here could hold water
-            in the seasonal pond. Check the actual trench bottom with a level.
-            At a 3 ft limit, moving the route 5 ft either way changes the
-            modeled pool from about 80 to 24,430 gallons. Survey before digging.
+            Distance starts at the northern inlet. The profile uses 2019 terrain
+            along the mapped centerline. Check the actual trench bottom with a
+            level before digging.
+            <span id="alignment"></span>
           </div>
         </div>
         <div class="panel">
@@ -843,10 +836,13 @@
         p.restore();
       }
       label(206, 404, "Seasonal pool", -1);
-      label(245, 475, "Possible high spot · 165 ft");
       label(264, 515, "Outlet");
       label(342, 268, "North pond");
-      label(457, 600, "South pond", -1);
+      label(
+        ...M.south.reduce((a, b) => (a[0] < b[0] ? a : b)),
+        "South pond",
+        -1,
+      );
       if ($("lines").checked && $("view").value === "farm" && scale > 1.3) {
         label(481, 658, "Cider orchard · 4″", -1);
         label(440, 714, "Pipe outlet");
@@ -881,13 +877,10 @@
       }
       const profile = id === "profile",
         end = profile ? M.length : 72;
-      p.fillStyle = profile ? "#ffefc5" : "#d7eeff";
-      p.fillRect(
-        L + ((R - L) * (profile ? 160 : 0)) / end,
-        a,
-        ((R - L) * (profile ? 10 : 6)) / end,
-        b - a,
-      );
+      if (!profile) {
+        p.fillStyle = "#d7eeff";
+        p.fillRect(L, a, ((R - L) * 6) / end, b - a);
+      }
       for (const [i, [ys, c]] of series.entries()) {
         let hi = top || Math.max(...ys, 1);
         p.fillStyle = c;
@@ -906,7 +899,9 @@
       }
       p.fillStyle = "#526965";
       p.textAlign = "center";
-      for (let i of profile ? [0, 80, 165, 265] : [0, 12, 24, 36, 48, 60, 72])
+      for (let i of profile
+        ? [0, 90, 180, Math.round(end)]
+        : [0, 12, 24, 36, 48, 60, 72])
         p.fillText(i + (profile ? " ft" : "h"), L + ((R - L) * i) / end, h - 2);
       if (!profile) {
         p.fillRect(x(mark) - 0.5, a, 1, b - a);
@@ -941,7 +936,6 @@
       $("weather").textContent =
         (t < 6 ? "Rain" : "Rain ended") +
         (M.weather[s].snow && t < 24 ? " + melt" : "");
-      $("case").textContent = k ? k + " ft cap" : "No cut";
       document
         .querySelectorAll("[data-k]")
         .forEach((e) =>
@@ -950,16 +944,21 @@
             +e.dataset.k === k,
           ),
         );
-      $("hint").textContent = [
-        "The old ground impounds water at the north end.",
-        "",
-        "A 2 ft cut adds storage without lowering the spill.",
-        "The remaining sill controls how much water can escape.",
-        "Nearly all of the connected pool is released at this grade.",
-        "The same grade needs only " +
+      $("hint").textContent = k
+        ? "Deepest modeled cut " +
           m[6].toFixed(2) +
-          " ft of cut at most. No extra storage benefit.",
-      ][k];
+          " ft. Storms can temporarily raise water above the spill level."
+        : "The old ground impounds water at the north end.";
+      const volumes = M.sensitivity
+        .filter(([, width, depth]) => width === 3 && depth === k)
+        .map((row) => row[4]);
+      $("alignment").textContent = volumes.length
+        ? "With the route shifted up to 5 ft east or west, modeled storage before overflow ranges from " +
+          fmt(Math.min(...volumes)) +
+          " to " +
+          fmt(Math.max(...volumes)) +
+          " gallons."
+        : "";
       plot(
         "graph",
         [
@@ -1105,7 +1104,7 @@
           '<button data-k="' +
           v +
           '">' +
-          (v ? v + " ft" : "No cut") +
+          (v ? v + " ft" : "None") +
           "</button>",
       )
       .join(" ");
