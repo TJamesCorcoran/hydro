@@ -442,8 +442,9 @@
         </div>
         <div id="progress" role="status"></div>
         <div class="muted" style="text-align: center">
-          72-hour window · Rain stops at hour 6 · Select a time on the chart or
-          scrub the slider
+          <label><input id="week" type="checkbox" /> Run 7 days locally</label>
+          · Rain stops at hour 6 · Select a time on the chart or scrub the
+          slider
         </div>
       </div>
       <div id="options">
@@ -593,21 +594,88 @@
         </details>
       </section>
       <section class="sidebar">
+        <div id="regions" style="display: contents"></div>
         <div class="panel">
-          <div class="row">
-            <h2>NE depression</h2>
-            <button id="focusNE">Zoom to NE</button>
-          </div>
+          <h2>Seasonal pond</h2>
           <div class="kpis">
             <div>
-              <div class="muted">Surface water</div>
-              <strong id="neVol"></strong>
+              <div class="muted">In historical pool footprint</div>
+              <strong id="volume"></strong>
             </div>
             <div>
-              <div class="muted">NE outlet · last hour</div>
-              <strong id="neFlow"></strong>
+              <div class="muted">Center forest drain · preceding hour</div>
+              <strong id="flow"></strong>
             </div>
           </div>
+          <canvas id="graph" class="plot"></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Stored gallons</span
+            ><span style="color: #ad5c20">● Drain gal/h</span
+            ><span><span class="period">0–3 days</span></span>
+          </div>
+        </div>
+        <details class="panel" id="capacityPanel">
+          <summary>Seasonal pond · capacity before overflow</summary>
+          <div class="muted">
+            Static terrain analysis · click a row to compare
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Limit</th>
+                <th>Spill ft</th>
+                <th>Area ft²</th>
+                <th>Max Depth (in)</th>
+                <th>Gallons</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="hint" class="warn"></div>
+        </details>
+        <details class="panel" id="profilePanel">
+          <summary>Center forest drain · north to south</summary>
+          <canvas class="plot" id="profile"></canvas>
+          <div class="row muted">
+            <span>2019 ground · ft NAVD88</span
+            ><span style="color: #1179a1">Target bed at selected depth</span>
+          </div>
+          <div class="warn">
+            Distance starts at the northern inlet. The profile uses 2019 terrain
+            along the mapped centerline. Check the actual trench bottom with a
+            level before digging.
+            <span id="alignment"></span>
+          </div>
+        </details>
+        <div class="panel">
+          <h2>South pond &amp; cider orchard</h2>
+          <div class="muted">
+            2.5 ft pond · 4″ perforated pipe in gravel · 18″ burial
+          </div>
+          <div class="kpis" style="margin-top: 8px">
+            <div>
+              <div class="muted">Water in south pond</div>
+              <strong id="southVolume"></strong>
+            </div>
+            <div>
+              <div class="muted">Pipe · preceding hour</div>
+              <strong id="orchardFlow"></strong>
+            </div>
+          </div>
+          <canvas id="orchardGraph" class="plot"></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Stored gallons</span
+            ><span style="color: #ad5c20">● Pipe gal/h</span
+            ><span><span class="period">0–3 days</span></span>
+          </div>
+          <div id="orchardSources" class="muted"></div>
+          <p class="muted">
+            Estimated pipe limit ≈ 4,200 gal/h. Flat peaks reflect the assumed
+            grade and pipe roughness. No field flow measurements yet.
+          </p>
+        </div>
+        <div class="panel">
+          <h2>NE diagnostics &amp; comparison</h2>
           <div class="flex">
             <select aria-label="NE diagnostics" id="metric">
               <option value="18">Ponded water · gal</option>
@@ -635,85 +703,6 @@
             Statistics cover completed hours. Ponding starts at 0.1″. Recovery
             measures time from peak volume to 10% remaining. The NE footprint is
             fixed across runs.
-          </p>
-        </div>
-        <div class="panel">
-          <h2>Seasonal pond</h2>
-          <div class="kpis">
-            <div>
-              <div class="muted">In historical pool footprint</div>
-              <strong id="volume"></strong>
-            </div>
-            <div>
-              <div class="muted">Center forest drain · preceding hour</div>
-              <strong id="flow"></strong>
-            </div>
-          </div>
-          <canvas id="graph" class="plot"></canvas>
-          <div class="row muted">
-            <span style="color: #136c98">● Stored gallons</span
-            ><span style="color: #ad5c20">● Drain gal/h</span
-            ><span>0–72 hours</span>
-          </div>
-        </div>
-        <div class="panel">
-          <h2>Seasonal pond · capacity before overflow</h2>
-          <div class="muted">
-            Static terrain analysis · click a row to compare
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Limit</th>
-                <th>Spill ft</th>
-                <th>Area ft²</th>
-                <th>Max Depth (in)</th>
-                <th>Gallons</th>
-              </tr>
-            </thead>
-            <tbody id="rows"></tbody>
-          </table>
-          <div id="hint" class="warn"></div>
-        </div>
-        <div class="panel">
-          <h2>Center forest drain · north to south</h2>
-          <canvas class="plot" id="profile"></canvas>
-          <div class="row muted">
-            <span>2019 ground · ft NAVD88</span
-            ><span style="color: #1179a1">Target bed at selected depth</span>
-          </div>
-          <div class="warn">
-            Distance starts at the northern inlet. The profile uses 2019 terrain
-            along the mapped centerline. Check the actual trench bottom with a
-            level before digging.
-            <span id="alignment"></span>
-          </div>
-        </div>
-        <div class="panel">
-          <h2>South pond &amp; cider orchard</h2>
-          <div class="muted">
-            2.5 ft pond · 4″ perforated pipe in gravel · 18″ burial
-          </div>
-          <div class="kpis" style="margin-top: 8px">
-            <div>
-              <div class="muted">Water in south pond</div>
-              <strong id="southVolume"></strong>
-            </div>
-            <div>
-              <div class="muted">Pipe · preceding hour</div>
-              <strong id="orchardFlow"></strong>
-            </div>
-          </div>
-          <canvas id="orchardGraph" class="plot"></canvas>
-          <div class="row muted">
-            <span style="color: #136c98">● Stored gallons</span
-            ><span style="color: #ad5c20">● Pipe gal/h</span
-            ><span>0–72 hours</span>
-          </div>
-          <div id="orchardSources" class="muted"></div>
-          <p class="muted">
-            Estimated pipe limit ≈ 4,200 gal/h. Flat peaks reflect the assumed
-            grade and pipe roughness. No field flow measurements yet.
           </p>
         </div>
         <div class="panel">
@@ -883,6 +872,16 @@
         $("options").append(method, params);
       }
     }
+    let hours = 72;
+    $("week").onchange = () => {
+      hours = $("week").checked ? 168 : 72;
+      $("time").max = hours;
+      t = Math.min(t, hours);
+      document
+        .querySelectorAll(".period")
+        .forEach((el) => (el.textContent = "0–" + hours / 24 + " days"));
+      configure();
+    };
     function configure() {
       designs = P.lines.slice(0, 4).map(readDesign);
       k = $("opt5").checked ? +$("burial5").value : 0;
@@ -941,13 +940,13 @@
           : row,
       );
       showRows();
-      if (!choices.some(Boolean)) return render();
+      if (hours === 72 && !choices.some(Boolean)) return render();
       dem = null;
       $("map").removeAttribute("data-frame");
       $("map").setAttribute("aria-busy", "true");
       $("loading").hidden = false;
       $("loading").querySelector("b").textContent = "Starting simulation…";
-      $("progress").textContent = "Computing locally · 0 / 72 hours";
+      $("progress").textContent = "Computing locally · 0 / " + hours + " hours";
       const job = (custom = { frames: [], b: [] });
       const url = URL.createObjectURL(
         new Blob([$("solver").textContent], { type: "text/javascript" }),
@@ -967,7 +966,8 @@
         if (data.error) return fail(data.error);
         if (data.done) {
           task.terminate();
-          $("progress").textContent = "Simulation complete · 72 hours";
+          $("progress").textContent =
+            "Simulation complete · " + hours + " hours";
           return render();
         }
         job.frames.push(data.frame);
@@ -976,10 +976,13 @@
         $("progress").textContent =
           "Computing locally · " +
           hour +
-          " / 72 hours · Playback waits for new results as needed.";
+          " / " +
+          hours +
+          " hours · Playback waits for new results as needed.";
         render();
       };
       task.postMessage({
+        hours,
         p: P,
         w: W,
         h: H,
@@ -1347,7 +1350,8 @@
         L = 42,
         R = w - 42,
         x = (i) =>
-          L + (i * (R - L)) / (id === "profile" ? series[0][0].length - 1 : 72);
+          L +
+          (i * (R - L)) / (id === "profile" ? series[0][0].length - 1 : hours);
       p.font = "11px system-ui";
       p.fillStyle = "#536965";
       p.strokeStyle = "#dee6e1";
@@ -1358,24 +1362,26 @@
         p.stroke();
       }
       const profile = id === "profile",
-        end = profile ? M.length : 72;
+        end = profile ? M.length : hours;
       if (!profile) {
         p.fillStyle = "#d7eeff";
         p.fillRect(L, a, ((R - L) * 6) / end, b - a);
       }
       for (const [i, [ys, c]] of series.entries()) {
+        const lo =
+          i && !profile && !top ? Math.floor(Math.min(0, ...ys)) : bottom;
         let hi = top || Math.max(...ys, 1);
         p.fillStyle = c;
         p.strokeStyle = c;
         p.textAlign = i ? "left" : "right";
         if (!profile || !i) {
           p.fillText(fmt(hi), i ? R + 4 : L - 4, a + 3);
-          p.fillText(bottom, i ? R + 4 : L - 4, b);
+          p.fillText(lo, i ? R + 4 : L - 4, b);
         }
         p.lineWidth = 2;
         p.beginPath();
         ys.forEach((v, j) =>
-          p.lineTo(x(j), b - ((v - bottom) / (hi - bottom)) * (b - a)),
+          p.lineTo(x(j), b - ((v - lo) / (hi - lo)) * (b - a)),
         );
         p.stroke();
       }
@@ -1383,8 +1389,12 @@
       p.textAlign = "center";
       for (let i of profile
         ? [0, 90, 180, Math.round(end)]
-        : [0, 12, 24, 36, 48, 60, 72])
-        p.fillText(i + (profile ? " ft" : "h"), L + ((R - L) * i) / end, h - 2);
+        : Array.from({ length: hours / 24 + 1 }, (_, i) => i * 24))
+        p.fillText(
+          profile ? i + " ft" : i / 24 + "d",
+          L + ((R - L) * i) / end,
+          h - 2,
+        );
       if (!profile) {
         p.fillRect(x(mark) - 0.5, a, 1, b - a);
       }
@@ -1395,6 +1405,7 @@
     }
     function description() {
       const parts = [
+        hours / 24 + " days",
         $("storm").selectedOptions[0].textContent,
         "Center " + (k ? k + " ft" : "off"),
       ];
@@ -1462,12 +1473,13 @@
       ];
     }
     function diagnostics(rows, hour) {
-      $("neVol").textContent = fmt(rows[hour][18]) + " gal";
-      $("neFlow").textContent = fmt(rows[hour][17]) + " gal/h";
       const index = +$("metric").value;
       const curves = [[rows.map((r) => r[index]), "#136c98"]];
       if (reference)
-        curves.push([reference.rows.map((r) => r[index]), "#ad5c20"]);
+        curves.push([
+          reference.rows.slice(0, hours + 1).map((r) => r[index]),
+          "#ad5c20",
+        ]);
       const values = curves.flatMap((c) => c[0]);
       plot(
         "neChart",
@@ -1476,15 +1488,21 @@
         Math.ceil(Math.max(1, ...values)),
         hour,
       );
-      $("pin").disabled = rows.length !== 73;
+      $("pin").disabled = rows.length !== hours + 1;
       $("clearRef").hidden = !reference;
       $("referenceNote").textContent =
         (reference ? "Reference · " + reference.name + " · " : "") +
         "Through hour " +
         (rows.length - 1) +
-        (rows.length < 73 ? " · Complete the run to save it." : "");
+        (rows.length < hours + 1 ? " · Complete the run to save it." : "") +
+        (reference && rows.length > reference.rows.length
+          ? " · Reference ends earlier. Table shows current run only."
+          : "");
       const a = metrics(rows),
-        b = reference ? metrics(reference.rows.slice(0, rows.length)) : null;
+        b =
+          reference && rows.length <= reference.rows.length
+            ? metrics(reference.rows.slice(0, rows.length))
+            : null;
       const labels = [
         "Peak depth (in)",
         "Ponding (h)",
@@ -1529,7 +1547,7 @@
     }
     $("metric").onchange = () => render();
     $("pin").onclick = () => {
-      if (results().length === 73)
+      if (results().length === hours + 1)
         reference = { name: description(), rows: results() };
       render();
     };
@@ -1537,26 +1555,68 @@
       reference = null;
       render();
     };
-    $("focusNE").onclick = () => {
-      $("view").value = "basin";
-      setView();
-      [cx, cy] = P.lines[3].route[0];
-      zoom = 4;
-      draw();
-      $("map").scrollIntoView({ block: "center" });
-    };
-    $("neChart").onclick = (e) => {
-      stop();
-      seek(
-        Math.round((72 * (e.offsetX - 42)) / ($("neChart").clientWidth - 84)),
+    const regions = [
+      ["NW", 28, 16, 29],
+      ["NE", 18, 17, 30],
+    ];
+    for (const [name] of regions) {
+      const key = name.toLowerCase(),
+        cells = P[key];
+      $("regions").insertAdjacentHTML(
+        "beforeend",
+        `<div class="panel">
+        <div class="row"><h2>${name} soil region</h2><button id="focus${name}">Zoom to ${name}</button></div>
+        <div class="kpis"><div><div class="muted">Stored on surface</div><strong id="${key}Vol"></strong></div>
+        <div><div class="muted">${name} drain · preceding hour</div><strong id="${key}Flow"></strong></div></div>
+        <canvas class="plot" id="${key}Graph" aria-label="${name} stored gallons and net drain flow"></canvas>
+        <div class="row muted"><span style="color:#136c98">● Stored gallons</span><span style="color:#ad5c20">● Drain gal/h</span><span class="period">0–3 days</span></div>
+        <div class="muted" title="Soil water above 85% saturation at 6–48 inches, excluded from the blue curve. Negative pipe flow indicates backflow.">${fmt(cells.length * 4)} ft² depression · Mobile soil water <span id="${key}Soil"></span></div>
+      </div>`,
       );
+      $("focus" + name).onclick = () => {
+        $("view").value = "basin";
+        setView();
+        cx = cells.reduce((v, i) => v + (i % W), 0) / cells.length;
+        cy = cells.reduce((v, i) => v + Math.floor(i / W), 0) / cells.length;
+        zoom = 4;
+        draw();
+        $("map").scrollIntoView({ block: "center" });
+      };
+    }
+    for (const chart of document.querySelectorAll(
+      "canvas.plot:not(#profile)",
+    )) {
+      chart.style.cursor = "pointer";
+      chart.onclick = (e) => {
+        stop();
+        seek(Math.round((hours * (e.offsetX - 42)) / (chart.clientWidth - 84)));
+      };
+    }
+    $("profilePanel").ontoggle = () => {
+      if ($("profilePanel").open) render();
     };
-
     function update(t) {
       const b = custom ? custom.b : M.cases[k].runs[s].b,
         r = b[t],
         m = capacity[cases.indexOf(k)];
       diagnostics(b, t);
+      for (const [name, storage, flow, soilIndex] of regions) {
+        const key = name.toLowerCase(),
+          rate = b.map((row) => row[flow]);
+        $(key + "Vol").textContent = fmt(r[storage]) + " gal";
+        $(key + "Flow").textContent = fmt(r[flow]) + " gal/h";
+        $(key + "Soil").textContent = fmt(r[soilIndex]) + " gal";
+        plot(
+          key + "Graph",
+          [
+            [b.map((row) => row[storage]), "#136c98"],
+            [rate, "#ad5c20"],
+          ],
+          0,
+          0,
+          t,
+        );
+      }
       $("southVolume").textContent = fmt(r[13]) + " gal";
       $("orchardFlow").textContent = fmt(r[11] + r[12]) + " gal/h";
       $("orchardSources").textContent =
@@ -1612,26 +1672,27 @@
         t,
       );
       const g = M.profile;
-      plot(
-        "profile",
-        [
-          [g, "#765c39"],
+      if ($("profilePanel").open)
+        plot(
+          "profile",
           [
-            g.map((v, i) =>
-              Math.min(
-                v,
-                Math.max(
-                  v - k,
-                  g[0] + ((g.at(-1) - g[0]) * i) / (g.length - 1),
+            [g, "#765c39"],
+            [
+              g.map((v, i) =>
+                Math.min(
+                  v,
+                  Math.max(
+                    v - k,
+                    g[0] + ((g.at(-1) - g[0]) * i) / (g.length - 1),
+                  ),
                 ),
               ),
-            ),
-            "#1179a1",
+              "#1179a1",
+            ],
           ],
-        ],
-        805,
-        811,
-      );
+          805,
+          811,
+        );
       const melt =
         M.weather[s].snow *
         W *
@@ -1757,20 +1818,16 @@
     $("play").onclick = () => {
       if (anim) return stop();
       const current = Math.min(+$("time").value, lastHour());
-      seek(current === 72 ? 0 : current);
+      seek(current === hours ? 0 : current);
       $("play").textContent = "❚❚ Pause";
       anim = setInterval(() => {
-        if (t === 72) stop();
+        if (t === hours) stop();
         else if (t < lastHour()) seek(t + 1);
       }, 240);
     };
     $("time").oninput = (e) => {
       stop();
       seek(+e.target.value);
-    };
-    $("graph").onclick = (e) => {
-      stop();
-      seek(Math.round((72 * (e.offsetX - 42)) / ($("graph").clientWidth - 84)));
     };
     function showRows() {
       $("rows").innerHTML = capacity
@@ -1809,15 +1866,6 @@
     for (const name of ["layer", "depth"]) $(name).onchange = render;
     for (const name of ["lines", "planned", "parcel", "basinOutline", "topo"])
       $(name).onchange = draw;
-    $("orchardGraph").style.cursor = "pointer";
-    $("orchardGraph").onclick = (e) => {
-      stop();
-      seek(
-        Math.round(
-          (72 * (e.offsetX - 42)) / ($("orchardGraph").clientWidth - 84),
-        ),
-      );
-    };
     $("view").onchange = () => {
       setView();
       draw();

@@ -281,7 +281,18 @@ function corridor(line, design, w, h, original, K, step) {
 // Embedded in the offline viewer. Only the selected storm runs in this worker.
 onmessage = async ({ data }) => {
   try {
-    const { p, w, h, k, s, choices, sill, designs, resolution } = data,
+    const {
+        p,
+        w,
+        h,
+        k,
+        s,
+        choices,
+        sill,
+        designs,
+        resolution,
+        hours = 72,
+      } = data,
       n = w * h,
       ft = 0.3048,
       gal = 264.172052;
@@ -389,7 +400,17 @@ onmessage = async ({ data }) => {
       for (const line of channels)
         if (line)
           for (const key of Object.keys(line.result)) line.result[key] = 0;
-      row.push(delivered * gal);
+      const mobile = (cells) =>
+        cells.reduce(
+          (sum, i) =>
+            sum +
+            Math.max(0, f[2 * n + i] - 0.85) * 0.4572 * 0.41 +
+            Math.max(0, f[3 * n + i] - 0.85) * 0.6096 * 0.32,
+          0,
+        ) *
+        0.6096 ** 2 *
+        gal;
+      row.push(delivered * gal, volume(p.nw), mobile(p.nw), mobile(p.ne));
       if (!row.every(Number.isFinite) || Math.abs(row[9]) > 0.1)
         throw Error("Water budget failed at hour " + t);
       postMessage({ row, frame: out }, [out.buffer]);
@@ -398,7 +419,7 @@ onmessage = async ({ data }) => {
     const code = api.run(
       h,
       w,
-      72,
+      hours,
       60,
       s,
       p.outlet,
@@ -414,7 +435,7 @@ onmessage = async ({ data }) => {
       ptr + n * 56,
       ptr + n * 72,
     );
-    if (code || t !== 73)
+    if (code || t !== hours + 1)
       throw Error("Solver stopped at hour " + t + " (code " + code + ")");
     postMessage({ done: true });
   } catch (e) {

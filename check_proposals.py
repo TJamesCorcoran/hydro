@@ -14,6 +14,24 @@ with sync_playwright() as pw:
     page.wait_for_selector('[data-frame="3-0-12"]')
     assert page.inner_text(".version") == "v" + Path("VERSION").read_text().strip()
     assert "2019 LiDAR" not in page.inner_text("header")
+    assert page.locator(".sidebar h2").all_text_contents()[:3] == [
+        "NW soil region",
+        "NE soil region",
+        "Seasonal pond",
+    ]
+    assert not page.locator(".sidebar details[open]").count()
+    page.click("#profilePanel summary")
+    page.wait_for_function("document.querySelector('#profile').width>0")
+    page.click("#profilePanel summary")
+    page.click("#capacityPanel summary")
+    assert page.evaluate(
+        "results().every(r=>r.length===31 && r[16]===0 && r[17]===0 && r[28]>=0 && r[29]>=0 && r[30]>=0)"
+    )
+    page.check("#week")
+    page.wait_for_selector('[data-frame="3-0-1"]')
+    assert page.get_attribute("#time", "max") == "168"
+    page.uncheck("#week")
+    page.wait_for_selector('[data-frame="3-0-12"]')
     baseline = page.inner_text("#volume")
     assert page.locator("#options input:checked").count() == 1
     assert page.is_checked("#opt5")
@@ -113,7 +131,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('[data-frame="3-0-12"]')
     assert page.get_attribute("#time", "max") == "72"
     assert page.evaluate(
-        "reference.rows.length===73 && custom.b.every(r=>r.length===28 && r.every(Number.isFinite))"
+        "reference.rows.length===73 && custom.b.every(r=>r.length===31 && r.every(Number.isFinite))"
     )
     assert page.evaluate("custom.b.every(r=>Math.abs(r[9])<0.1)")
     assert page.evaluate("[14,15,16,17].every(i=>custom.b.some(r=>r[i]>0))")

@@ -95,7 +95,14 @@ def prepare():
     ne = ids(depressions == key)
     if len(ne) < 10:
         raise ValueError("Check NE inlet and depression footprint")
+    # NW starts outside a depression. Track the largest one crossed by the pipe.
+    crossed = np.unique(depressions.ravel()[lines[2]["cells"]])
+    sizes = np.bincount(depressions.ravel())
+    nw_key = max((i for i in crossed if i), key=lambda i: sizes[i], default=0)
+    if not nw_key or sizes[nw_key] < 10 or nw_key == key:
+        raise ValueError("Check NW depression footprint against NE and the NW line")
     info = dict(
+        nw=ids(depressions == nw_key),
         ne=ne,
         soil=packed(e.soilK.tobytes()),
         sheep=ids(e.tile == 8)[0],

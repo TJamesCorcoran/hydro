@@ -192,11 +192,23 @@ def publish():
                     f"Weather or liquid budget mismatch in {key}, hour {hour}"
                 )
         # Same hourly diagnostics as the live worker, before display quantization.
-        raw = np.load(OUT / f"{key}.npy", mmap_mode="r")[:, 0].reshape(73, -1)
+        fields = np.load(OUT / f"{key}.npy", mmap_mode="r").reshape(73, 4, -1)
+        raw = fields[:, 0]
+        nw = raw[:, data["plans"]["nw"]].astype(float)
         ne = raw[:, data["plans"]["ne"]].astype(float)
         north = raw[:, data["plans"]["ditch"]].astype(float)
         factor = 0.6096**2 * 264.172052
-        for row, v, u in zip(budget, ne, north):
+
+        def mobile(region):
+            layers = fields[:, 2:, data["plans"][region]].astype(float)
+            return (
+                np.maximum(layers - 0.85, 0).sum(axis=2)
+                @ np.array([0.4572 * 0.41, 0.6096 * 0.32])
+            ) * factor
+
+        for row, v, u, w, sw, se in zip(
+            budget, ne, north, nw, mobile("nw"), mobile("ne")
+        ):
             row.extend(
                 [0] * 4
                 + [
@@ -210,6 +222,9 @@ def publish():
                     0,
                     0,
                     0,
+                    w.sum() * factor,
+                    sw,
+                    se,
                 ]
             )
         data["cases"][k]["runs"].append(
