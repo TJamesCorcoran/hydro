@@ -99,6 +99,7 @@
       gap: 12px;
     }
     .tools {
+      align-items: flex-start;
       justify-content: space-between;
       margin-bottom: 10px;
     }
@@ -193,7 +194,16 @@
       margin-top: 10px;
       font-size: 13px;
     }
+    .key label {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
     .key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
       font-size: 12px;
       padding: 6px 0;
     }
@@ -239,18 +249,21 @@
     <div class="panel">
       <div class="row">
         <div class="flex"><b>Cut limit</b><span id="limits"></span></div>
-        <select id="storm" aria-label="Weather">
-          <optgroup label="Rain only">
-            <option value="0">1″ rain</option>
-            <option value="2">2″ rain</option>
-            <option value="4">3″ rain</option>
-          </optgroup>
-          <optgroup label="Rain + snowmelt">
-            <option value="1">1″ rain + 1″ snowmelt</option>
-            <option value="3">2″ rain + 2″ snowmelt</option>
-            <option value="5">3″ rain + 3″ snowmelt</option>
-          </optgroup>
-        </select>
+        <div class="flex">
+          <label for="storm"><b>scenario:</b></label
+          ><select id="storm" aria-label="Weather">
+            <optgroup label="Rain only">
+              <option value="0">1″ rain</option>
+              <option value="2">2″ rain</option>
+              <option value="4">3″ rain</option>
+            </optgroup>
+            <optgroup label="Rain + snowmelt">
+              <option value="1">1″ rain + 1″ snowmelt</option>
+              <option value="3">2″ rain + 2″ snowmelt</option>
+              <option value="5">3″ rain + 3″ snowmelt</option>
+            </optgroup>
+          </select>
+        </div>
       </div>
       <div class="flex" style="margin-top: 10px">
         <button id="play">▶ Play</button><output id="clock"></output
@@ -272,29 +285,51 @@
       <section>
         <div class="panel">
           <div class="tools">
-            <select id="layer" aria-label="Map layer">
-              <option value="water">Surface water</option>
-              <option value="spill">Static pool at spill</option>
-              <option value="terrain">Terrain elevation</option>
-              <option value="soil">Soil saturation</option>
-              <option value="flow">Subsurface flow</option>
-              <option value="ice">Frozen soil index</option>
-              <option value="snow">Snow water equivalent</option>
-            </select>
-            <select id="depth" aria-label="Soil depth" hidden>
-              <option>0–6 in</option>
-              <option>6–24 in</option>
-              <option>24–48 in</option>
-            </select>
-            <select id="view" aria-label="Extent">
-              <option value="inlet">Drain 2</option>
-              <option value="basin">Basin</option>
-              <option value="farm">Front parcels</option>
-              <option value="pond">Tile pond</option>
-            </select>
-            <div>
-              <button id="minus" aria-label="Zoom out">−</button>
-              <button id="plus" aria-label="Zoom in">+</button>
+            <div class="display-group">
+              <div class="flex">
+                <label for="layer"><b>display:</b></label>
+                <select id="layer" aria-label="Map layer">
+                  <option value="water">Surface water</option>
+                  <option value="spill">Static pools at spill</option>
+                  <option value="terrain">Terrain elevation</option>
+                  <option value="soil">Soil saturation</option>
+                  <option value="flow">Subsurface flow</option>
+                  <option value="ice">Frozen soil index</option>
+                  <option value="snow">Snow water equivalent</option>
+                </select>
+                <select id="depth" aria-label="Soil depth" hidden>
+                  <option>0–6 in</option>
+                  <option>6–24 in</option>
+                  <option>24–48 in</option>
+                </select>
+              </div>
+              <div class="key">
+                <label
+                  ><input type="checkbox" checked id="lines" /> Drains</label
+                >
+                <label
+                  ><input type="checkbox" checked id="planned" />
+                  Proposals</label
+                >
+                <label
+                  ><input type="checkbox" checked id="bounds" /> Parcel &amp;
+                  basin outlines</label
+                >
+              </div>
+            </div>
+            <div class="flex">
+              <label for="view"><b>zoom:</b></label
+              ><select id="view" aria-label="Extent">
+                <option value="inlet">Drain 2</option>
+                <option value="basin">Basin</option>
+                <option value="farm">Front parcels</option>
+                <option value="pond">North pond</option>
+                <option value="orchard">South pond &amp; orchard</option>
+              </select>
+              <div>
+                <button id="minus" aria-label="Zoom out">−</button>
+                <button id="plus" aria-label="Zoom in">+</button>
+              </div>
             </div>
           </div>
           <canvas
@@ -304,18 +339,6 @@
           <div id="legend"></div>
           <div id="probe">
             Move across the map to inspect a cell. Drag to pan.
-          </div>
-          <div class="key">
-            <label><input type="checkbox" checked id="lines" /> Drains</label>
-            &nbsp;
-            <label
-              ><input type="checkbox" checked id="planned" /> Proposals</label
-            >
-            &nbsp;
-            <label
-              ><input type="checkbox" checked id="bounds" /> Parcel & basin
-              outlines</label
-            >
           </div>
           <div class="muted">
             Gold line · south route &nbsp; / &nbsp; turquoise · tiles &nbsp; /
@@ -341,9 +364,14 @@
           </p>
           <p>
             The 3 ft wide test trench aims at a straight grade, capped by the
-            chosen maximum cut. The tiles transfer shallow soil water to the
-            mapped pond. Actual bed, pipe grades, pond bottom and groundwater
-            are unsurveyed. Flow rates and timing are illustrative.
+            chosen maximum cut. The driveway and sheep tiles feed the north
+            pond. The south pond has a modeled maximum depth of 2.5 ft, assumed
+            2:1 banks and a flat bottom. Its 4″ perforated pipe in gravel drains
+            the pond and collects groundwater on the way to the mapped far end.
+            The model treats 18″ below historical grade as the intake invert and
+            uses an estimated mean slope. Actual bed, pipe grades, pond bottom
+            and groundwater are unsurveyed. Flow rates and timing are
+            illustrative.
           </p>
           <p>
             Static capacity uses connected terrain below spill. The storm chart
@@ -352,7 +380,7 @@
             drainage work. Hourly totals cover the full rectangular mesh
             including the buffer. One inch over the two parcels alone is about
             468,000 gallons, including 119,000 gallons in the mapped basin. The
-            adjacent tile pond is a separate feature.
+            north and south drainage ponds are separate from the seasonal pool.
           </p>
         </details>
       </section>
@@ -380,7 +408,7 @@
           </div>
         </div>
         <div class="panel">
-          <h2>Capacity before overflow</h2>
+          <h2>Seasonal pond · capacity before overflow</h2>
           <div class="muted">
             Static terrain analysis · click a row to compare
           </div>
@@ -410,6 +438,30 @@
             route 5 ft either way changes the modeled pool from about 80 to
             24,430 gallons. Survey before digging.
           </div>
+        </div>
+        <div class="panel">
+          <h2>South pond &amp; cider orchard</h2>
+          <div class="muted">
+            2.5 ft pond · 4″ perforated pipe in gravel · 18″ burial
+          </div>
+          <div class="kpis" style="margin-top: 8px">
+            <div>
+              <div class="muted">Water in south pond</div>
+              <strong id="southVolume"></strong>
+            </div>
+            <div>
+              <div class="muted">Pipe · preceding hour</div>
+              <strong id="orchardFlow"></strong>
+            </div>
+          </div>
+          <canvas id="orchardGraph" class="plot"></canvas>
+          <div class="row muted">
+            <span style="color: #136c98">● Stored gallons</span
+            ><span style="color: #ad5c20">● Pipe gal/h</span
+            ><span>0–72 hours</span>
+          </div>
+          <div id="orchardSources" class="muted"></div>
+          <p class="muted">Estimated pipe limit ≈ 4,200 gal/h. Flat peaks reflect the assumed grade and pipe roughness. No field flow measurements yet.</p>
         </div>
         <div class="panel">
           <h2>Water balance · full grid</h2>
@@ -481,6 +533,7 @@
         inlet: [227, 441, 230],
         farm: [W / 2, H / 2, 745],
         pond: [303, 202, 245],
+        orchard: [465, 654, 170],
         basin: [218, 417, 420],
       }[$("view").value];
       zoom = 1;
@@ -586,7 +639,7 @@
         spill:
           "0.03″" +
           bar("#59daf5", "#06488b") +
-          "12″+ at spill · independent of time",
+          "12″+ at spill · seasonal and south ponds · before pipe drainage",
       }[l];
     }
     function draw() {
@@ -611,6 +664,7 @@
         M.front.forEach((a) => path(a, "#19352e", 2));
         path(M.basin, "#fff", 1.7, [6, 4]);
         path(M.pond, "#124772", 2);
+        path(M.south, "#124772", 2);
       }
       if ($("layer").value === "flow") {
         const hop = Math.max(4, Math.round(25 / scale));
@@ -642,12 +696,12 @@
       }
       if ($("lines").checked)
         M.drains.forEach((a, i) => {
-          if (i >= 3 && !$("planned").checked) return;
-          const dash = i >= 3 ? [6, 5] : i === 0 && !k ? [3, 5] : [];
+          if (i >= M.installed && !$("planned").checked) return;
+          const dash = i >= M.installed ? [6, 5] : i === 0 && !k ? [3, 5] : [];
           path(a, "#17363799", 4, dash);
           path(
             a,
-            i === 0 ? "#ffcd50" : i < 3 ? "#65f5ef" : "#ffbfdc",
+            i === 0 ? "#ffcd50" : i < M.installed ? "#65f5ef" : "#ffbfdc",
             1.9,
             dash,
           );
@@ -671,7 +725,12 @@
       label(206, 404, "Seasonal pool", -1);
       label(245, 475, "Check 160–170 ft");
       label(264, 515, "Outlet");
-      label(342, 268, "Tile pond");
+      label(342, 268, "North pond");
+      label(457, 600, "South pond", -1);
+      if ($("lines").checked && $("view").value === "orchard") {
+        label(481, 658, "Cider orchard · 4″", -1);
+        label(440, 714, "Pipe outlet");
+      }
       p.fillStyle = "#142f30de";
       p.fillRect(12, h - 38, 118, 28);
       p.fillStyle = "white";
@@ -737,6 +796,24 @@
       const b = M.cases[k].runs[s].b,
         r = b[t],
         m = M.capacity[cases.indexOf(k)];
+      $("southVolume").textContent = fmt(r[13]) + " gal";
+      $("orchardFlow").textContent = fmt(r[11] + r[12]) + " gal/h";
+      $("orchardSources").textContent =
+        "Pipe intake this hour · " +
+        fmt(r[11]) +
+        " gal from pond · " +
+        fmt(r[12]) +
+        " gal from soil";
+      plot(
+        "orchardGraph",
+        [
+          [b.map((v) => v[13]), "#136c98"],
+          [b.map((v) => v[11] + v[12]), "#ad5c20"],
+        ],
+        0,
+        0,
+        t,
+      );
       $("volume").textContent = fmt(r[10]) + " gal";
       $("flow").textContent = fmt(r[7]) + " gal/h";
       $("clock").textContent = "Hr " + t;
@@ -825,8 +902,10 @@
         )
         .join("");
       $("pipes").textContent =
-        "Internal transfers this hour · tiles " +
+        "Internal transfers this hour · north tiles " +
         fmt(r[8]) +
+        " gal · orchard " +
+        fmt(r[11] + r[12]) +
         " gal · trench " +
         fmt(r[7]) +
         " gal";
@@ -940,7 +1019,18 @@
     };
     for (const name of ["layer", "depth"]) $(name).onchange = render;
     for (const name of ["lines", "planned", "bounds"]) $(name).onchange = draw;
+    $("orchardGraph").style.cursor = "pointer";
+    $("orchardGraph").onclick = (e) => {
+      stop();
+      seek(
+        Math.round(
+          (72 * (e.offsetX - 42)) / ($("orchardGraph").clientWidth - 84),
+        ),
+      );
+    };
     $("view").onchange = () => {
+      $("orchardGraph").parentElement.style.order =
+        $("view").value === "orchard" ? -1 : 0;
       setView();
       draw();
     };

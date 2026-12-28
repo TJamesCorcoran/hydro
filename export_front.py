@@ -91,7 +91,12 @@ def publish():
         k, t = pair
         key = f"run-{k}-{t}-60"
         budget = numbers(key)
-        if len(budget) != 73 or max(abs(r[9]) for r in budget) > 0.1:
+        if (
+            np.shape(budget) != (73, 14)
+            or not np.isfinite(budget).all()
+            or min(min(r[11:]) for r in budget) < 0
+            or max(abs(r[9]) for r in budget) > 0.1
+        ):
             raise ValueError("Invalid budget " + key)
         gallons = z.size * (STEP * 0.3048) ** 2 * 0.0254 * 264.172052
         for hour, row in enumerate(budget):

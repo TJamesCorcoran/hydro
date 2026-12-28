@@ -39,23 +39,27 @@ extern "C" void spill(int h, int w, const double *z, double *filled) {
 }
 
 extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
-                   const double *z, const double *tile, const double *gate,
-                   const double *pool, double sill, float *frames,
-                   double *budget) {
+                   int orchardOut, const double *z, const double *tile,
+                   const double *gate, const double *pool, double sill,
+                   double intake, double grade, float *frames, double *budget) {
   const int n = h * w;
   if (weather < 0 || weather >= 6)
     return -3;
   const bool thaw = weather % 2;
   const double storm = .0254 * (1 + weather / 2);
   V water(n), a(n), b(n), c(n), change(n), kx(n), ky(n);
-  vector<int> edges, drains, lake, tail;
+  vector<int> edges, drains, lake, tail, orchard, south;
   double initial = 0, rain = 0, loss = 0, exported = 0, deep = 0,
          snow = thaw ? storm : 0;
   for (int i = 0; i < n; i++) {
     if (i < w || i >= n - w || i % w == 0 || i % w == w - 1)
       edges.push_back(i);
-    if (tile[i])
+    if (tile[i] == 1)
       drains.push_back(i);
+    if (tile[i] == 2)
+      orchard.push_back(i);
+    if (tile[i] == 3)
+      south.push_back(i);
     if (pool[i] > 0)
       lake.push_back(i);
     if (pool[i] < 0)
@@ -77,7 +81,50 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
     if (i < n - w)
       ky[i] = section(i + w);
   }
-  double through = 0, piped = 0;
+  double through = 0, piped = 0, pondFlow = 0, collected = 0;
+  if (orchardOut < 0 || orchardOut >= n || south.empty() || orchard.empty() ||
+      grade <= 0)
+    return -4;
+  sort(south.begin(), south.end(), [&](int i, int j) { return z[i] < z[j]; });
+  // Supply-limited perforations plus direct pond intake, sharing a single
+  // full-pipe Manning ceiling. All volume transfers here use cell depths.
+  constexpr double diameter = .1016, nPipe = .024;
+  const double pipeLimit = M_PI * diameter * diameter / 4 *
+                           pow(diameter / 4, 2. / 3) * sqrt(grade) / nPipe *
+                           300 / area;
+  auto route_orchard = [&](double frozen) {
+    double volume = 0, retained = 0;
+    for (int i : south) {
+      volume += water[i];
+      retained += max(0., intake - z[i]);
+    }
+    // Only the upper 12 of 18 inches of the middle layer supply the
+    // gravel trench above the 18-inch invert. Assume the same response
+    // time as the northern perforated lines in the absence of field data.
+    double factor = (12. / 18) * (1 - .99 * frozen) * 300 / 21600;
+    double supply = 0;
+    for (int i : orchard)
+      supply += max(0., b[i] - .85 * capacity[1]) * factor;
+    double available = max(0., volume - retained);
+    double fraction = min(1., pipeLimit / max(1e-15, supply + available));
+    double intercepted = supply * fraction, removed = available * fraction;
+    for (int i : orchard)
+      b[i] -= max(0., b[i] - .85 * capacity[1]) * factor * fraction;
+    double stage = z[south[0]];
+    int count = 0;
+    for (int i : south) {
+      if (count && z[i] > stage)
+        break;
+      stage = count ? stage + (z[i] - stage) / (count + 1)
+                    : z[i] + volume - removed;
+      ++count;
+    }
+    for (int i : south)
+      water[i] = max(0., stage - z[i]);
+    water[orchardOut] += removed + intercepted;
+    pondFlow += removed;
+    collected += intercepted;
+  };
   if (lake.empty() || tail.empty() || dt <= 0 || 300 % dt)
     return -2;
   sort(lake.begin(), lake.end(), [&](int i, int j) { return z[i] < z[j]; });
@@ -141,10 +188,11 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
     frames += 4 * n;
     double residual =
         initial + rain - surface - soil - snow * n - loss - exported - deep;
-    for (double x : {rain, surface, soil - initial + (thaw ? storm * n : 0),
-                     loss, exported, deep, through, piped, residual})
+    for (double x :
+         {rain, surface, soil - initial + (thaw ? storm * n : 0), loss,
+          exported, deep, through, piped, residual, pondFlow, collected})
       *budget++ = x * area;
-    through = piped = 0;
+    through = piped = pondFlow = collected = 0;
     return isfinite(residual) && abs(residual) < 1e-7 * n;
   };
   if (!record())
@@ -236,6 +284,7 @@ extern "C" int run(int h, int w, int hours, int dt, int weather, int outlet,
       }
       water[outlet] += total;
       piped += total;
+      route_orchard(frozen);
       route_pool();
       for (int s = 0; s < 300 / dt; s++) {
         bool reverse = (step * (300 / dt) + s) % 2;

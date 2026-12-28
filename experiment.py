@@ -40,7 +40,17 @@ F = np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS")
 lib = ct.CDLL(str((OUT / "route.so").resolve()))
 lib.spill.argtypes = [ct.c_int, ct.c_int, P, P]
 lib.spill.restype = None
-lib.run.argtypes = [ct.c_int] * 6 + [P, P, P, P, ct.c_double, F, P]
+lib.run.argtypes = [ct.c_int] * 7 + [
+    P,
+    P,
+    P,
+    P,
+    ct.c_double,
+    ct.c_double,
+    ct.c_double,
+    F,
+    P,
+]
 lib.run.restype = ct.c_int
 gate = np.full_like(z, -1.0)
 gate[channel] = along
@@ -72,7 +82,50 @@ def excavate(cap, extra=None):
     return terrain
 
 
+# Apply the measured depth relative to the lowest surrounding spill route.
+# Use sloping banks (2 horizontal to 1 vertical) and a level floor.
+south = sh.contains_xy(sh.Polygon(paths["south"]), cc, rr)
+line = sh.LineString(paths["drains"][3])
+if not south.any() or line.distance(sh.Polygon(paths["south"])) > 0.1:
+    raise ValueError("Orchard line must meet the south pond")
+sy, sx = np.rint(line.coords[0][::-1]).astype(int)
+oy, ox = np.rint(line.coords[-1][::-1]).astype(int)
+orchard_out = int(np.ravel_multi_index((oy, ox), z.shape))
+intake = z[sy, sx] - 1.5
+slope = (intake - (z[oy, ox] - 1.5)) / (line.length * STEP)
+if slope <= 0:
+    raise ValueError("Check orchard tile direction and grade")
+orchard = (
+    rasterize(
+        [(line, 1)], out_shape=z.shape, transform=from_origin(-0.5, -0.5, 1, -1)
+    ).astype(bool)
+    & ~south
+)
+if not orchard.any() or tile[orchard].any():
+    raise ValueError("Check orchard tile geometry")
+tile[orchard] = 2
+tile[south] = 3
+trial = z.copy()
+trial[south] = z.min() - 5
+rim = escape(trial)[south].min()
+z[south] = rim - np.minimum(2.5, ndi.distance_transform_edt(south)[south] * STEP / 2)
 original = escape(z)
+southDepth = (original - z)[south]
+if abs(southDepth.max() - 2.5) > 1e-6:
+    raise ValueError("South pond depth mismatch")
+print(
+    "South pond",
+    south.sum() * 4,
+    "sq ft",
+    rim,
+    "spill",
+    southDepth.sum() * 4 * FT**3 * GAL,
+    "gal",
+    intake,
+    "intake ft",
+    slope,
+    "tile slope",
+)
 # Anchor every comparison to the same low cell in the inlet depression.
 cx, cy = paths["drains"][0][0]
 seed = np.unravel_index(
@@ -101,6 +154,8 @@ fields = [
     "drain2_hour",
     "tiles_hour",
     "balance_error",
+    "south_intake_hour",
+    "orchard_soil_hour",
 ]
 
 
@@ -136,7 +191,9 @@ def static():
             ]
             writer.writerow(row)
             print("Storage", np.round(row, 3))
-            np.savez(OUT / f"cut{k}.npz", terrain=terrain, depth=depth)
+            display_depth = depth.copy()
+            display_depth[south] = southDepth
+            np.savez(OUT / f"cut{k}.npz", terrain=terrain, depth=display_depth)
             # These are overlapping alternative water surfaces, never property parcels.
             for geom, val in shapes(
                 (depth > 0).astype("u1"),
@@ -228,11 +285,14 @@ def run(case):
         dt,
         weather,
         outlet,
+        orchard_out,
         terrain * FT,
         tile,
         gate if k else np.full_like(gate, -1),
         pools,
         sill * FT,
+        intake * FT,
+        slope,
         frames,
         budget,
     )
@@ -240,12 +300,25 @@ def run(case):
         raise RuntimeError(f"{key} invalid water budget at hour {status}")
     budget *= GAL
     volume = (frames[:, 0, ref].astype(float) * ((FT * STEP) ** 2 * GAL)).sum(axis=1)
+    south_volume = frames[:, 0, south].astype(float).sum(axis=1) * (
+        (FT * STEP) ** 2 * GAL
+    )
+    if not (budget[:, 10].sum() > 0 and np.all(budget[:, 9:] >= 0)):
+        raise RuntimeError(f"{key}: invalid orchard flow")
     np.savetxt(
         OUT / f"{key}.csv",
-        np.column_stack((np.arange(73), budget, volume)),
+        np.column_stack(
+            (np.arange(73), budget[:, :9], volume, budget[:, 9:], south_volume)
+        ),
         delimiter=",",
         fmt="%.7f",
-        header=",".join(["hour"] + fields + ["inlet_footprint_gal"]),
+        header=",".join(
+            ["hour"]
+            + fields[:9]
+            + ["inlet_footprint_gal"]
+            + fields[9:]
+            + ["south_pond_gal"]
+        ),
         comments="",
     )
     print(
@@ -256,7 +329,7 @@ def run(case):
         "gate",
         budget[:, 6].sum(),
         "residual",
-        abs(budget[:, -1]).max(),
+        abs(budget[:, fields.index("balance_error")]).max(),
         flush=True,
     )
     if dt == 60:
@@ -266,7 +339,7 @@ def run(case):
 if __name__ == "__main__":
     static()
     if "static" not in sys.argv:
-        with ThreadPoolExecutor(5) as executor:
+        with ThreadPoolExecutor(6) as executor:
             list(
                 executor.map(
                     run,

@@ -16,7 +16,12 @@ from scipy.spatial import cKDTree
 OUT = Path("_CODEX/front")
 STEP = 2
 TR = Transformer.from_crs(4326, 6525, always_xy=True)
-DRAINS = ["drain (South - open)", "drain - driveway", "drain sheep"]
+DRAINS = [
+    "drain (South - open)",
+    "drain - driveway",
+    "drain sheep",
+    "drain - cider orchard",
+]
 
 
 def build():
@@ -119,7 +124,9 @@ def build():
         "basin": pixel(basin),
         "front": [pixel(p.exterior) for p in sh.get_parts(front) if p.area > 1],
         "drains": list(map(pixel, lines)),
-        "pond": pixel(get("drainage pond")),
+        "pond": pixel(get("drainage pond north")),
+        "south": pixel(get("drainage pond south")),
+        "installed": len(DRAINS),
     }
     (OUT / "paths.json").write_text(json.dumps(paths))
     mask = sh.contains_xy(front, X, Y)

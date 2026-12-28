@@ -15,8 +15,15 @@ from experiment import (
     escape,
     excavate,
     grade,
+    intake,
     m,
+    orchard,
+    orchard_out,
+    pond,
     pool,
+    rim,
+    south,
+    tile,
     x,
     y,
     z,
@@ -30,6 +37,12 @@ def test():
     assert (escape(bowl)[1:4, 1:4] == 6).all()
     bowl[0, 2] = 2
     assert np.array_equal(escape(bowl), bowl)
+    # An excavated south pond and an independently routed perforated line.
+    assert np.isclose(rim - z[south].min(), 2.5)
+    assert z[south].min() < intake < rim
+    assert np.all(tile[south] == 3) and np.all(tile[orchard] == 2)
+    assert not (south & pond).any()
+    assert not south.flat[orchard_out] and z.flat[orchard_out] < intake
     prev = z
     for k in (0, 2, 3, 4, 5):
         s = excavate(k)
